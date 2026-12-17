@@ -3,6 +3,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import express, { NextFunction, Request, Response } from 'express';
 
@@ -47,6 +48,9 @@ const execFileAsync = promisify(execFile);
 const PORT = Number(process.env.PORT) || 3000;
 const HOST = '0.0.0.0';
 const IS_SERVERLESS = isServerlessRuntime();
+const IS_MAIN_MODULE =
+  Boolean(process.argv[1]) &&
+  path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
 
 const store = new Store();
 const streamHub = new StreamHub();
@@ -109,7 +113,7 @@ for (const t of store.tasks.values()) {
   }
 }
 
-if (IS_SERVERLESS) {
+if (IS_SERVERLESS || !IS_MAIN_MODULE) {
   streamHub.setAddr('serverless-memory');
 } else if (process.env.LB_NO_LISTEN !== '1') {
   const leaseTimer = setInterval(runLeaseCleanup, LEASE_CLEANUP_INTERVAL_MS);
@@ -1539,7 +1543,7 @@ app.post('/sim/smoke', async (req: Request, res: Response) => {
   res.status(result.status).json(result.body);
 });
 
-if (!IS_SERVERLESS && process.env.LB_NO_LISTEN !== '1') {
+if (IS_MAIN_MODULE && !IS_SERVERLESS && process.env.LB_NO_LISTEN !== '1') {
   app.listen(PORT, HOST, () => {
     console.log(`Latent Bazaar Coordinator v0.4.0 listening on http://${HOST}:${PORT}`);
   });
