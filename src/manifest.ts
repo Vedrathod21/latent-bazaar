@@ -1,5 +1,6 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 
 export interface ManifestFrameEntry {
@@ -27,8 +28,24 @@ export interface JobManifest {
 const ED25519_SPKI_PREFIX = Buffer.from('302a300506032b6570032100', 'hex');
 
 function loadOrCreateManifestKeys(): { privateKey: crypto.KeyObject; publicKey: crypto.KeyObject } {
-  const statePath =
-    process.env.LB_STATE_PATH || path.resolve(process.cwd(), 'data', 'latent_bazaar_state.json');
+  const envPriv = process.env.LB_MANIFEST_PRIVATE_KEY_PEM?.replace(/\\n/g, '\n');
+  const envPub = process.env.LB_MANIFEST_PUBLIC_KEY_PEM?.replace(/\\n/g, '\n');
+  if (envPriv && envPub) {
+    try {
+      return {
+        privateKey: crypto.createPrivateKey(envPriv),
+        publicKey: crypto.createPublicKey(envPub),
+      };
+    } catch {
+      // Fall through to keystore file / ephemeral generation
+    }
+  }
+
+  const defaultDir =
+    process.env.VERCEL || process.env.AWS_LAMBDA_FUNCTION_NAME
+      ? path.join(os.tmpdir(), 'latent-bazaar')
+      : path.resolve(process.cwd(), 'data');
+  const statePath = process.env.LB_STATE_PATH || path.join(defaultDir, 'latent_bazaar_state.json');
   const keyPath = path.join(path.dirname(statePath), 'coordinator_ed25519.json');
 
   try {

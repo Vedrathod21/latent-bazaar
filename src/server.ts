@@ -4,9 +4,8 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { promisify } from 'node:util';
-import express, { Request, Response } from 'express';
+import express, { NextFunction, Request, Response } from 'express';
 
-const execFileAsync = promisify(execFile);
 import { ChallengeType, generateSeed, shouldSpotCheck } from './challenge.js';
 import { createSignedRecord, PeerRecord, verifyRecord } from './identity.js';
 import {
@@ -17,6 +16,7 @@ import {
   ManifestFrameEntry,
   verifyJobManifest,
 } from './manifest.js';
+import { isServerlessRuntime } from './persistence.js';
 import { defaultQuorumConfig, QuorumResult, runTournament } from './quorum.js';
 import {
   DEFAULT_REDUNDANCY,
@@ -42,13 +42,28 @@ import {
   runSeededHash,
 } from './workload.js';
 
+const execFileAsync = promisify(execFile);
+
 const PORT = Number(process.env.PORT) || 3000;
 const HOST = '0.0.0.0';
+const IS_SERVERLESS = isServerlessRuntime();
 
 const store = new Store();
 const streamHub = new StreamHub();
 
-const leaseTimer = setInterval(() => {
+function sha256Hex(buf: Buffer): string {
+  return crypto.createHash('sha256').update(buf).digest('hex');
+}
+
+function shortId(): string {
+  return crypto.randomUUID().slice(0, 8);
+}
+
+function paramStr(v: string | string[] | undefined): string {
+  return Array.isArray(v) ? (v[0] ?? '') : (v ?? '');
+}
+
+function runLeaseCleanup(): void {
   const reclaimed = store.expireLeases(false);
   for (const taskId of reclaimed) {
     const t = store.tasks.get(taskId);
@@ -63,12 +78,28 @@ const leaseTimer = setInterval(() => {
     });
     store.persist();
   }
-}, LEASE_CLEANUP_INTERVAL_MS);
-leaseTimer.unref();
+}
 
-void streamHub.listen('127.0.0.1', 0);
+function findStreamBlob(cid: string): Buffer | undefined {
+  const direct = streamHub.get(cid);
+  if (direct) return direct;
+  for (const t of store.tasks.values()) {
+    if (t.input_cid === cid && t.image_base64) {
+      const buf = Buffer.from(t.image_base64, 'base64');
+      streamHub.put(cid, buf);
+      return buf;
+    }
+    if (t.output_cid === cid && t.output_base64) {
+      const buf = Buffer.from(t.output_base64, 'base64');
+      streamHub.put(cid, buf);
+      return buf;
+    }
+  }
+  return undefined;
+}
 
-// Hydrate streamHub with any persisted task blobs on startup
+// Seed starter creator account and hydrate streamHub on initialization
+store.ensureAccount('creator-01', STARTER_CREATOR_CREDITS, `tx-${shortId()}`);
 for (const t of store.tasks.values()) {
   if (t.input_cid && t.image_base64) {
     streamHub.put(t.input_cid, Buffer.from(t.image_base64, 'base64'));
@@ -78,74 +109,53 @@ for (const t of store.tasks.values()) {
   }
 }
 
+if (IS_SERVERLESS) {
+  streamHub.setAddr('serverless-memory');
+} else if (process.env.LB_NO_LISTEN !== '1') {
+  const leaseTimer = setInterval(runLeaseCleanup, LEASE_CLEANUP_INTERVAL_MS);
+  leaseTimer.unref();
+  void streamHub.listen('127.0.0.1', 0);
+}
+
+const publicDir = path.resolve(process.cwd(), 'public');
 const app = express();
 app.use(express.json({ limit: '16mb' }));
-app.use(express.static(path.resolve(process.cwd(), 'public')));
+app.use(express.static(publicDir));
 
-function sha256Hex(buf: Buffer): string {
-  return crypto.createHash('sha256').update(buf).digest('hex');
-}
-
-function shortId(): string {
-  return crypto.randomUUID().slice(0, 8);
-}
-
-function paramStr(v: string | string[] | undefined): string {
-  return Array.isArray(v) ? (v[0] ?? '') : (v ?? '');
-}
-
-app.get('/health', (_req: Request, res: Response) => {
-  res.json({
-    status: 'ok',
-    service: 'Latent Bazaar Coordinator',
-    version: '0.4.0',
-    brand: 'Cloud Dynasty',
-    features: [
-      'in_memory_ledger',
-      'creator_credit_spend',
-      'task_leases',
-      'battery_thermal',
-      'stronger_poc',
-      'seeded_challenges',
-      'redundant_execution',
-      'spot_checks',
-      'p2p_registry',
-      'tiny_conv_workload',
-      'ai_workloads',
-      'signed_peer_records',
-      'signed_job_manifests',
-      'peer_discovery',
-      'stream_transfer',
-      'majority_quorum',
-      'challenge_tournaments',
-      'fault_reassignment',
-    ],
-    lease_seconds: store.leaseSeconds,
-    poc_modes: ['seeded', 'redundant', 'hybrid'],
-    workloads: ['seeded_hash', 'tiny_conv', 'grayscale_pixel', 'onnx_mobile'],
-    persistence: {
-      mode: 'atomic_json_file',
-      saved_at: store.lastSavedAt,
-    },
-    manifest_public_key: getCoordinatorPublicKey(),
-    timestamp: new Date().toISOString(),
-  });
+let lastCleanupAt = Date.now();
+app.use((_req: Request, _res: Response, next: NextFunction) => {
+  const now = Date.now();
+  if (now - lastCleanupAt >= LEASE_CLEANUP_INTERVAL_MS) {
+    lastCleanupAt = now;
+    runLeaseCleanup();
+  }
+  next();
 });
 
-app.post('/nodes/register', (req: Request, res: Response) => {
-  const body = req.body ?? {};
-  const nodeId: string = body.node_id ?? '';
+app.get('/', (_req: Request, res: Response) => {
+  res.sendFile(path.join(publicDir, 'index.html'));
+});
+
+interface HandlerResult {
+  status: number;
+  body: Record<string, unknown>;
+}
+
+function registerNodeInternal(body: Record<string, unknown>): HandlerResult {
+  const nodeId = typeof body.node_id === 'string' ? body.node_id : '';
   if (!nodeId) {
-    res.status(400).json({ error: 'node_id required' });
-    return;
+    return { status: 400, body: { error: 'node_id required' } };
   }
-  const device: string = body.device || 'Android';
-  const thermalState: string = body.thermal_state || 'nominal';
+  const device = typeof body.device === 'string' && body.device ? body.device : 'Android';
+  const thermalState =
+    typeof body.thermal_state === 'string' && body.thermal_state ? body.thermal_state : 'nominal';
   const batteryPct: number | undefined =
     typeof body.battery_pct === 'number' ? body.battery_pct : undefined;
-  const peerId: string = body.peer_id || '';
-  const capabilities: string[] = Array.isArray(body.capabilities) ? body.capabilities : [];
-  const addrs: string[] = Array.isArray(body.addrs) ? body.addrs : [];
+  const peerId = typeof body.peer_id === 'string' ? body.peer_id : '';
+  const capabilities: string[] = Array.isArray(body.capabilities)
+    ? (body.capabilities as string[])
+    : [];
+  const addrs: string[] = Array.isArray(body.addrs) ? (body.addrs as string[]) : [];
   const now = new Date().toISOString();
 
   let node = store.nodes.get(nodeId);
@@ -187,32 +197,39 @@ app.post('/nodes/register', (req: Request, res: Response) => {
   }
 
   store.persist();
-  res.json({ message: 'node registered', node });
-});
+  return { status: 200, body: { message: 'node registered', node } };
+}
 
-app.get('/nodes', (_req: Request, res: Response) => {
-  const nodes = Array.from(store.nodes.values()).map((n) => ({
-    ...n,
-    credits: store.getBalance(n.node_id),
-  }));
-  res.json({ count: nodes.length, nodes });
-});
-
-app.get('/nodes/:nodeId', (req: Request, res: Response) => {
-  const node = store.nodes.get(paramStr(req.params.nodeId));
-  if (!node) {
-    res.status(404).json({ error: 'node not found' });
-    return;
+function registerPeerRecordInternal(rec: PeerRecord): HandlerResult {
+  try {
+    verifyRecord(rec);
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : 'verification failed';
+    return { status: 401, body: { error: `invalid peer record: ${msg}` } };
   }
-  res.json({ ...node, credits: store.getBalance(node.node_id) });
-});
+  store.peers.upsert({
+    peer_id: rec.peer_id,
+    node_id: rec.node_id,
+    addrs: rec.addrs,
+    protocols: [PROTOCOL_TRANSFER, PROTOCOL_COMPUTE],
+    capabilities: rec.capabilities,
+  });
+  store.persist();
+  return {
+    status: 200,
+    body: {
+      message: 'signed peer record accepted',
+      peer_id: rec.peer_id,
+      node_id: rec.node_id,
+      seq: rec.seq,
+    },
+  };
+}
 
-app.post('/nodes/:nodeId/offline', (req: Request, res: Response) => {
-  const nodeId = paramStr(req.params.nodeId);
+function reclaimNodeTasksInternal(nodeId: string): HandlerResult {
   const node = store.nodes.get(nodeId);
   if (!node) {
-    res.status(404).json({ error: 'node not found' });
-    return;
+    return { status: 404, body: { error: 'node not found' } };
   }
   const reclaimed = store.reclaimNodeTasks(nodeId);
   for (const taskId of reclaimed) {
@@ -228,51 +245,41 @@ app.post('/nodes/:nodeId/offline', (req: Request, res: Response) => {
     });
   }
   store.persist();
-  res.json({ message: 'node marked offline', node_id: nodeId, reclaimed_tasks: reclaimed });
-});
+  return {
+    status: 200,
+    body: { message: 'node marked offline', node_id: nodeId, reclaimed_tasks: reclaimed },
+  };
+}
 
-app.get('/accounts', (_req: Request, res: Response) => {
-  store.ensureAccount('creator-01', STARTER_CREATOR_CREDITS, `tx-${shortId()}`);
-  const accounts = Array.from(store.accounts.entries()).map(([id, balance]) => ({
-    account_id: id,
-    balance: Number(balance.toFixed(4)),
-    is_node: store.nodes.has(id),
-  }));
-  res.json({ count: accounts.length, accounts });
-});
-
-app.get('/accounts/:accountId', (req: Request, res: Response) => {
-  const id = paramStr(req.params.accountId);
-  const balance = store.getBalance(id);
-  res.json({ account_id: id, balance: Number(balance.toFixed(4)), is_node: store.nodes.has(id) });
-});
-
-app.post('/jobs', (req: Request, res: Response) => {
-  const body = req.body ?? {};
-  const frames: FrameInput[] = Array.isArray(body.frames) ? body.frames : [];
+function createJobInternal(body: Record<string, unknown>): HandlerResult {
+  const frames: FrameInput[] = Array.isArray(body.frames) ? (body.frames as FrameInput[]) : [];
   if (frames.length === 0) {
-    res.status(400).json({ error: 'at least one frame required' });
-    return;
+    return { status: 400, body: { error: 'at least one frame required' } };
   }
-  const type: string = body.type || 'image';
+  const type = typeof body.type === 'string' && body.type ? body.type : 'image';
   const credits: number =
     typeof body.credits === 'number' && body.credits > 0 ? body.credits : frames.length * 2.0;
-  const creatorId: string = body.creator_id || 'creator-01';
-  const workload: string = body.workload || AIWorkloadType.TinyConv;
-  const pocMode: string = body.poc_mode || 'hybrid';
+  const creatorId =
+    typeof body.creator_id === 'string' && body.creator_id ? body.creator_id : 'creator-01';
+  const workload =
+    typeof body.workload === 'string' && body.workload ? body.workload : AIWorkloadType.TinyConv;
+  const pocMode =
+    typeof body.poc_mode === 'string' && body.poc_mode ? body.poc_mode : 'hybrid';
 
   if (!store.nodes.has(creatorId)) {
     store.ensureAccount(creatorId, STARTER_CREATOR_CREDITS, `tx-${shortId()}`);
   }
   const balanceBefore = store.getBalance(creatorId);
   if (!store.debitAccount(creatorId, credits)) {
-    res.status(402).json({
-      error: `insufficient credits for ${creatorId}: need ${credits}, have ${balanceBefore.toFixed(2)}`,
-      creator_id: creatorId,
-      required: credits,
-      available: balanceBefore,
-    });
-    return;
+    return {
+      status: 402,
+      body: {
+        error: `insufficient credits for ${creatorId}: need ${credits}, have ${balanceBefore.toFixed(2)}`,
+        creator_id: creatorId,
+        required: credits,
+        available: balanceBefore,
+      },
+    };
   }
 
   const jobId = `job-${shortId()}`;
@@ -389,42 +396,27 @@ app.post('/jobs', (req: Request, res: Response) => {
 
   store.jobs.set(jobId, job);
   store.persist();
-  res.status(201).json({
-    message: 'job created',
-    job_id: jobId,
-    creator_id: creatorId,
-    creator_balance: store.getBalance(creatorId),
-    tasks: job.tasks.size,
-    credits,
-    workload,
-    poc_mode: pocMode,
-    manifest_id: job.manifest.manifest_id,
-    manifest: job.manifest,
-  });
-});
+  return {
+    status: 201,
+    body: {
+      message: 'job created',
+      job_id: jobId,
+      creator_id: creatorId,
+      creator_balance: store.getBalance(creatorId),
+      tasks: job.tasks.size,
+      credits,
+      workload,
+      poc_mode: pocMode,
+      manifest_id: job.manifest.manifest_id,
+      manifest: job.manifest,
+    },
+  };
+}
 
-app.get('/jobs', (_req: Request, res: Response) => {
-  const jobs = Array.from(store.jobs.values()).map((j) => ({
-    job_id: j.job_id,
-    creator_id: j.creator_id,
-    type: j.type,
-    status: j.status,
-    workload: j.workload,
-    poc_mode: j.poc_mode,
-    task_count: j.tasks.size,
-    total_credits: j.total_credits,
-    awarded_credits: j.awarded_credits,
-    created_at: j.created_at,
-    completed_at: j.completed_at,
-  }));
-  res.json({ count: jobs.length, jobs });
-});
-
-app.get('/jobs/:jobId', (req: Request, res: Response) => {
-  const job = store.jobs.get(paramStr(req.params.jobId));
+function getJobDetailInternal(jobId: string): HandlerResult {
+  const job = store.jobs.get(jobId);
   if (!job) {
-    res.status(404).json({ error: 'job not found' });
-    return;
+    return { status: 404, body: { error: 'job not found' } };
   }
   const safeTasks: Record<string, unknown> = {};
   for (const [id, t] of job.tasks.entries()) {
@@ -447,162 +439,33 @@ app.get('/jobs/:jobId', (req: Request, res: Response) => {
       completed_at: t.completed_at,
     };
   }
-  res.json({
-    job_id: job.job_id,
-    creator_id: job.creator_id,
-    type: job.type,
-    status: job.status,
-    workload: job.workload,
-    poc_mode: job.poc_mode,
-    created_at: job.created_at,
-    completed_at: job.completed_at,
-    total_credits: job.total_credits,
-    awarded_credits: job.awarded_credits,
-    task_count: job.tasks.size,
-    manifest: job.manifest ?? null,
-    tasks: safeTasks,
-  });
-});
+  return {
+    status: 200,
+    body: {
+      job_id: job.job_id,
+      creator_id: job.creator_id,
+      type: job.type,
+      status: job.status,
+      workload: job.workload,
+      poc_mode: job.poc_mode,
+      created_at: job.created_at,
+      completed_at: job.completed_at,
+      total_credits: job.total_credits,
+      awarded_credits: job.awarded_credits,
+      task_count: job.tasks.size,
+      manifest: job.manifest ?? null,
+      tasks: safeTasks,
+    },
+  };
+}
 
-app.get('/jobs/:jobId/manifest', (req: Request, res: Response) => {
-  const job = store.jobs.get(paramStr(req.params.jobId));
-  if (!job) {
-    res.status(404).json({ error: 'job not found' });
-    return;
-  }
-  if (!job.manifest) {
-    res.status(404).json({ error: 'manifest not available for job' });
-    return;
-  }
-  res.json(job.manifest);
-});
-
-app.get('/jobs/:jobId/video', async (req: Request, res: Response) => {
-  const job = store.jobs.get(paramStr(req.params.jobId));
-  if (!job) {
-    res.status(404).json({ error: 'job not found' });
-    return;
-  }
-  const primary = Array.from(job.tasks.values())
-    .filter((t) => !t.is_challenge)
-    .sort((a, b) => a.task_id.localeCompare(b.task_id));
-
-  const buffers: Buffer[] = [];
-  for (const t of primary) {
-    if (t.output_base64) {
-      buffers.push(Buffer.from(t.output_base64, 'base64'));
-    } else if (t.output_cid) {
-      const blob = streamHub.get(t.output_cid);
-      if (blob) buffers.push(blob);
-    }
-  }
-  if (buffers.length === 0) {
-    res.status(409).json({ error: 'no completed frame outputs available for video assembly' });
-    return;
-  }
-
-  const fps = Math.min(30, Math.max(1, Number(req.query.fps) || 2));
-  const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), 'lb-video-'));
-  try {
-    const outPath = path.join(tmpDir, 'output.mp4');
-    const isPng = buffers[0].length >= 4 && buffers[0][0] === 0x89 && buffers[0][1] === 0x50 && buffers[0][2] === 0x4e && buffers[0][3] === 0x47;
-    const isJpg = buffers[0].length >= 2 && buffers[0][0] === 0xff && buffers[0][1] === 0xd8;
-
-    if (isPng || isJpg) {
-      const ext = isPng ? 'png' : 'jpg';
-      for (let i = 0; i < buffers.length; i++) {
-        await fs.writeFile(path.join(tmpDir, `frame-${String(i + 1).padStart(4, '0')}.${ext}`), buffers[i]);
-      }
-      await execFileAsync('ffmpeg', [
-        '-y',
-        '-framerate',
-        String(fps),
-        '-i',
-        path.join(tmpDir, `frame-%04d.${ext}`),
-        '-vf',
-        'scale=max(128\\,trunc(iw/2)*2):max(128\\,trunc(ih/2)*2):flags=neighbor',
-        '-c:v',
-        'libx264',
-        '-pix_fmt',
-        'yuv420p',
-        '-movflags',
-        '+faststart',
-        outPath,
-      ]);
-    } else {
-      const side = Math.max(2, Math.floor(Math.sqrt(buffers[0].length / 3)));
-      const frameBytes = side * side * 3;
-      const rawPath = path.join(tmpDir, 'frames.rgb');
-      const normalized = buffers.map((b) => {
-        const out = Buffer.alloc(frameBytes);
-        b.copy(out, 0, 0, Math.min(b.length, frameBytes));
-        return out;
-      });
-      await fs.writeFile(rawPath, Buffer.concat(normalized));
-      await execFileAsync('ffmpeg', [
-        '-y',
-        '-f',
-        'rawvideo',
-        '-pix_fmt',
-        'rgb24',
-        '-s',
-        `${side}x${side}`,
-        '-framerate',
-        String(fps),
-        '-i',
-        rawPath,
-        '-vf',
-        'scale=128:128:flags=neighbor',
-        '-c:v',
-        'libx264',
-        '-pix_fmt',
-        'yuv420p',
-        '-movflags',
-        '+faststart',
-        outPath,
-      ]);
-    }
-
-    const mp4 = await fs.readFile(outPath);
-    res.setHeader('Content-Type', 'video/mp4');
-    res.setHeader('Content-Disposition', `attachment; filename="${job.job_id}.mp4"`);
-    res.send(mp4);
-  } catch (err) {
-    res.status(500).json({ error: err instanceof Error ? err.message : 'ffmpeg assembly failed' });
-  } finally {
-    await fs.rm(tmpDir, { recursive: true, force: true }).catch(() => {});
-  }
-});
-
-app.post('/manifests/verify', (req: Request, res: Response) => {
-  const manifest = req.body as JobManifest;
-  try {
-    verifyJobManifest(manifest);
-    res.json({
-      valid: true,
-      manifest_id: manifest.manifest_id,
-      job_id: manifest.job_id,
-      creator_id: manifest.creator_id,
-      frame_count: manifest.frames?.length ?? 0,
-    });
-  } catch (err) {
-    res.status(400).json({
-      valid: false,
-      error: err instanceof Error ? err.message : 'manifest verification failed',
-    });
-  }
-});
-
-function handleQuorum(req: Request, res: Response): void {
-  const jobId = paramStr(req.params.jobId);
+function computeQuorumInternal(jobId: string): HandlerResult {
   if (!jobId) {
-    res.status(400).json({ error: 'job_id required' });
-    return;
+    return { status: 400, body: { error: 'job_id required' } };
   }
   const job = store.jobs.get(jobId);
   if (!job) {
-    res.status(404).json({ error: 'job not found' });
-    return;
+    return { status: 404, body: { error: 'job not found' } };
   }
 
   const groups = new Map<string, QuorumResult[]>();
@@ -627,47 +490,45 @@ function handleQuorum(req: Request, res: Response): void {
     decision: rd.decision,
   }));
 
-  res.json({
-    job_id: jobId,
-    avg_score: tournament.avg_score,
-    all_clear_majority: tournament.all_clear,
-    rounds: outRounds,
-    config: cfg,
-  });
+  return {
+    status: 200,
+    body: {
+      job_id: jobId,
+      avg_score: tournament.avg_score,
+      all_clear_majority: tournament.all_clear,
+      rounds: outRounds,
+      config: cfg,
+    },
+  };
 }
 
-app.get('/jobs/:jobId/quorum', handleQuorum);
-app.get('/quorum/:jobId', handleQuorum);
-
-app.post('/tasks/claim', (req: Request, res: Response) => {
-  const body = req.body ?? {};
-  const nodeId: string = body.node_id ?? '';
+function claimTaskInternal(body: Record<string, unknown>): HandlerResult {
+  const nodeId = typeof body.node_id === 'string' ? body.node_id : '';
   if (!nodeId) {
-    res.status(400).json({ error: 'node_id required' });
-    return;
+    return { status: 400, body: { error: 'node_id required' } };
   }
   const node = store.nodes.get(nodeId);
   if (!node) {
-    res.status(404).json({ error: 'node not registered' });
-    return;
+    return { status: 404, body: { error: 'node not registered' } };
   }
 
   if (typeof body.battery_pct === 'number') {
     node.battery_pct = body.battery_pct;
     if (body.battery_pct < 15) {
-      res.json({ message: 'battery too low', task: null, reason: 'battery_low' });
-      return;
+      return { status: 200, body: { message: 'battery too low', task: null, reason: 'battery_low' } };
     }
   }
   if (typeof body.thermal_state === 'string' && body.thermal_state !== '') {
     node.thermal_state = body.thermal_state;
     if (body.thermal_state === 'critical' || body.thermal_state === 'serious') {
-      res.json({
-        message: 'thermal unsafe',
-        task: null,
-        reason: `thermal_${body.thermal_state}`,
-      });
-      return;
+      return {
+        status: 200,
+        body: {
+          message: 'thermal unsafe',
+          task: null,
+          reason: `thermal_${body.thermal_state}`,
+        },
+      };
     }
   }
 
@@ -699,8 +560,7 @@ app.post('/tasks/claim', (req: Request, res: Response) => {
   if (!claimed) {
     node.status = 'online';
     store.persist();
-    res.json({ message: 'no pending tasks', task: null });
-    return;
+    return { status: 200, body: { message: 'no pending tasks', task: null } };
   }
 
   const parentJob = store.jobs.get(claimed.job_id);
@@ -709,78 +569,57 @@ app.post('/tasks/claim', (req: Request, res: Response) => {
     .map((p) => ({ peer_id: p.peer_id, addrs: p.addrs, stream_addr: p.stream_addr }));
 
   store.persist();
-  res.json({
-    message: 'task claimed',
-    task: claimed,
-    manifest_id: parentJob?.manifest?.manifest_id ?? null,
-    transfer_hint: {
-      mode: peerCandidates.some((p) => p.stream_addr) ? 'p2p_stream' : 'stream',
-      cid: claimed.input_cid ?? null,
-      addr: streamHub.addr(),
-      protocol: PROTOCOL_TRANSFER,
-      http_fallback: claimed.input_cid ? `/stream/get?cid=${encodeURIComponent(claimed.input_cid)}` : null,
-      peers: peerCandidates,
+  return {
+    status: 200,
+    body: {
+      message: 'task claimed',
+      task: claimed,
+      manifest_id: parentJob?.manifest?.manifest_id ?? null,
+      transfer_hint: {
+        mode: peerCandidates.some((p) => p.stream_addr) ? 'p2p_stream' : 'stream',
+        cid: claimed.input_cid ?? null,
+        addr: streamHub.addr(),
+        protocol: PROTOCOL_TRANSFER,
+        http_fallback: claimed.input_cid ? `/stream/get?cid=${encodeURIComponent(claimed.input_cid)}` : null,
+        peers: peerCandidates,
+      },
     },
-  });
-});
+  };
+}
 
-app.post('/tasks/reclaim', (req: Request, res: Response) => {
-  const forceAll = Boolean(req.body?.force);
-  const reclaimed = store.expireLeases(forceAll);
-  for (const taskId of reclaimed) {
-    const t = store.tasks.get(taskId);
-    store.verificationEvents.push({
-      event_id: `ev-${shortId()}`,
-      timestamp: new Date().toISOString(),
-      task_id: taskId,
-      job_id: t?.job_id ?? '-',
-      node_id: 'scheduler',
-      outcome: 'task_reassigned',
-      detail: `Reclaimed ${taskId} into pending pool`,
-    });
-  }
-  store.persist();
-  res.json({ reclaimed_count: reclaimed.length, reclaimed_tasks: reclaimed });
-});
-
-app.post('/tasks/:taskId/complete', (req: Request, res: Response) => {
-  const taskId = paramStr(req.params.taskId);
-  const body = req.body ?? {};
-  const nodeId: string = body.node_id ?? '';
-  let outputBase64: string = body.output_base64 ?? '';
-  let outputCid: string = body.output_cid ?? '';
-  const outputSha256: string = body.output_sha256 ?? '';
-  const resultHash: string = body.result_hash ?? '';
+function completeTaskInternal(taskId: string, body: Record<string, unknown>): HandlerResult {
+  const nodeId = typeof body.node_id === 'string' ? body.node_id : '';
+  let outputBase64 = typeof body.output_base64 === 'string' ? body.output_base64 : '';
+  let outputCid = typeof body.output_cid === 'string' ? body.output_cid : '';
+  const outputSha256 = typeof body.output_sha256 === 'string' ? body.output_sha256 : '';
+  const resultHash = typeof body.result_hash === 'string' ? body.result_hash : '';
 
   if (!nodeId || !outputSha256 || (!outputBase64 && !outputCid)) {
-    res.status(400).json({ error: 'node_id, output_sha256, and output_base64 or output_cid required' });
-    return;
+    return {
+      status: 400,
+      body: { error: 'node_id, output_sha256, and output_base64 or output_cid required' },
+    };
   }
 
   const task = store.tasks.get(taskId);
   if (!task) {
-    res.status(404).json({ error: 'task not found' });
-    return;
+    return { status: 404, body: { error: 'task not found' } };
   }
   if (task.status !== 'claimed') {
-    res.status(409).json({ error: 'task not claimed (lease expired?)' });
-    return;
+    return { status: 409, body: { error: 'task not claimed (lease expired?)' } };
   }
   if (task.assigned_to !== nodeId) {
-    res.status(403).json({ error: 'not assigned to this node' });
-    return;
+    return { status: 403, body: { error: 'not assigned to this node' } };
   }
   if (task.lease_expires_at && Date.now() > Date.parse(task.lease_expires_at)) {
-    res.status(409).json({ error: 'lease expired' });
-    return;
+    return { status: 409, body: { error: 'lease expired' } };
   }
 
   let outBytes: Buffer;
   if (!outputBase64 && outputCid) {
-    const streamed = streamHub.get(outputCid);
+    const streamed = findStreamBlob(outputCid);
     if (!streamed) {
-      res.status(404).json({ error: `output_cid ${outputCid} not found in stream hub` });
-      return;
+      return { status: 404, body: { error: `output_cid ${outputCid} not found in stream hub` } };
     }
     outBytes = streamed;
     outputBase64 = streamed.toString('base64');
@@ -792,8 +631,7 @@ app.post('/tasks/:taskId/complete', (req: Request, res: Response) => {
     streamHub.put(outputCid, outBytes);
   }
   if (sha256Hex(outBytes) !== outputSha256) {
-    res.status(400).json({ error: 'output hash mismatch' });
-    return;
+    return { status: 400, body: { error: 'output hash mismatch' } };
   }
 
   const node = store.nodes.get(nodeId)!;
@@ -828,12 +666,14 @@ app.post('/tasks/:taskId/complete', (req: Request, res: Response) => {
         detail: `Rejected invalid result_hash from ${nodeId}; reputation penalized to ${node.reputation.toFixed(2)} and task re-queued`,
       });
       store.persist();
-      res.status(400).json({
-        error: 'proof-of-compute result_hash mismatch — seeded workload verification failed',
-        reputation: node.reputation,
-        requeued: true,
-      });
-      return;
+      return {
+        status: 400,
+        body: {
+          error: 'proof-of-compute result_hash mismatch — seeded workload verification failed',
+          reputation: node.reputation,
+          requeued: true,
+        },
+      };
     }
   }
 
@@ -927,17 +767,314 @@ app.post('/tasks/:taskId/complete', (req: Request, res: Response) => {
   }
 
   store.persist();
+  return {
+    status: 200,
+    body: {
+      message: 'task completed',
+      task_id: taskId,
+      output_cid: task.output_cid ?? null,
+      credits_earned: earned,
+      node_balance: store.getBalance(nodeId),
+      job_status: job.status,
+      poc_verified: pocOK,
+      is_challenge: task.is_challenge,
+      reputation: node.reputation,
+    },
+  };
+}
+
+app.get('/health', (_req: Request, res: Response) => {
   res.json({
-    message: 'task completed',
-    task_id: taskId,
-    output_cid: task.output_cid ?? null,
-    credits_earned: earned,
-    node_balance: store.getBalance(nodeId),
-    job_status: job.status,
-    poc_verified: pocOK,
-    is_challenge: task.is_challenge,
-    reputation: node.reputation,
+    status: 'ok',
+    service: 'Latent Bazaar Coordinator',
+    version: '0.4.0',
+    brand: 'Cloud Dynasty',
+    runtime: IS_SERVERLESS ? 'vercel_serverless' : 'node_server',
+    features: [
+      'in_memory_ledger',
+      'creator_credit_spend',
+      'task_leases',
+      'battery_thermal',
+      'stronger_poc',
+      'seeded_challenges',
+      'redundant_execution',
+      'spot_checks',
+      'p2p_registry',
+      'tiny_conv_workload',
+      'ai_workloads',
+      'signed_peer_records',
+      'signed_job_manifests',
+      'peer_discovery',
+      'stream_transfer',
+      'majority_quorum',
+      'challenge_tournaments',
+      'fault_reassignment',
+    ],
+    lease_seconds: store.leaseSeconds,
+    poc_modes: ['seeded', 'redundant', 'hybrid'],
+    workloads: ['seeded_hash', 'tiny_conv', 'grayscale_pixel', 'onnx_mobile'],
+    persistence: {
+      mode: IS_SERVERLESS ? 'ephemeral_tmp_json' : 'atomic_json_file',
+      saved_at: store.lastSavedAt,
+    },
+    manifest_public_key: getCoordinatorPublicKey(),
+    timestamp: new Date().toISOString(),
   });
+});
+
+app.post('/nodes/register', (req: Request, res: Response) => {
+  const result = registerNodeInternal((req.body ?? {}) as Record<string, unknown>);
+  res.status(result.status).json(result.body);
+});
+
+app.get('/nodes', (_req: Request, res: Response) => {
+  const nodes = Array.from(store.nodes.values()).map((n) => ({
+    ...n,
+    credits: store.getBalance(n.node_id),
+  }));
+  res.json({ count: nodes.length, nodes });
+});
+
+app.get('/nodes/:nodeId', (req: Request, res: Response) => {
+  const node = store.nodes.get(paramStr(req.params.nodeId));
+  if (!node) {
+    res.status(404).json({ error: 'node not found' });
+    return;
+  }
+  res.json({ ...node, credits: store.getBalance(node.node_id) });
+});
+
+app.post('/nodes/:nodeId/offline', (req: Request, res: Response) => {
+  const result = reclaimNodeTasksInternal(paramStr(req.params.nodeId));
+  res.status(result.status).json(result.body);
+});
+
+app.get('/accounts', (_req: Request, res: Response) => {
+  store.ensureAccount('creator-01', STARTER_CREATOR_CREDITS, `tx-${shortId()}`);
+  const accounts = Array.from(store.accounts.entries()).map(([id, balance]) => ({
+    account_id: id,
+    balance: Number(balance.toFixed(4)),
+    is_node: store.nodes.has(id),
+  }));
+  res.json({ count: accounts.length, accounts });
+});
+
+app.get('/accounts/:accountId', (req: Request, res: Response) => {
+  const id = paramStr(req.params.accountId);
+  const balance = store.getBalance(id);
+  res.json({ account_id: id, balance: Number(balance.toFixed(4)), is_node: store.nodes.has(id) });
+});
+
+app.post('/jobs', (req: Request, res: Response) => {
+  const result = createJobInternal((req.body ?? {}) as Record<string, unknown>);
+  res.status(result.status).json(result.body);
+});
+
+app.get('/jobs', (_req: Request, res: Response) => {
+  const jobs = Array.from(store.jobs.values()).map((j) => ({
+    job_id: j.job_id,
+    creator_id: j.creator_id,
+    type: j.type,
+    status: j.status,
+    workload: j.workload,
+    poc_mode: j.poc_mode,
+    task_count: j.tasks.size,
+    total_credits: j.total_credits,
+    awarded_credits: j.awarded_credits,
+    created_at: j.created_at,
+    completed_at: j.completed_at,
+  }));
+  res.json({ count: jobs.length, jobs });
+});
+
+app.get('/jobs/:jobId', (req: Request, res: Response) => {
+  const result = getJobDetailInternal(paramStr(req.params.jobId));
+  res.status(result.status).json(result.body);
+});
+
+app.get('/jobs/:jobId/manifest', (req: Request, res: Response) => {
+  const job = store.jobs.get(paramStr(req.params.jobId));
+  if (!job) {
+    res.status(404).json({ error: 'job not found' });
+    return;
+  }
+  if (!job.manifest) {
+    res.status(404).json({ error: 'manifest not available for job' });
+    return;
+  }
+  res.json(job.manifest);
+});
+
+app.get('/jobs/:jobId/video', async (req: Request, res: Response) => {
+  const job = store.jobs.get(paramStr(req.params.jobId));
+  if (!job) {
+    res.status(404).json({ error: 'job not found' });
+    return;
+  }
+  const primary = Array.from(job.tasks.values())
+    .filter((t) => !t.is_challenge)
+    .sort((a, b) => a.task_id.localeCompare(b.task_id));
+
+  const buffers: Buffer[] = [];
+  for (const t of primary) {
+    if (t.output_base64) {
+      buffers.push(Buffer.from(t.output_base64, 'base64'));
+    } else if (t.output_cid) {
+      const blob = findStreamBlob(t.output_cid);
+      if (blob) buffers.push(blob);
+    }
+  }
+  if (buffers.length === 0) {
+    res.status(409).json({ error: 'no completed frame outputs available for video assembly' });
+    return;
+  }
+
+  const ffmpegBin = process.env.FFMPEG_PATH || 'ffmpeg';
+  const fps = Math.min(30, Math.max(1, Number(req.query.fps) || 2));
+  const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), 'lb-video-'));
+  try {
+    const outPath = path.join(tmpDir, 'output.mp4');
+    const isPng =
+      buffers[0].length >= 4 &&
+      buffers[0][0] === 0x89 &&
+      buffers[0][1] === 0x50 &&
+      buffers[0][2] === 0x4e &&
+      buffers[0][3] === 0x47;
+    const isJpg = buffers[0].length >= 2 && buffers[0][0] === 0xff && buffers[0][1] === 0xd8;
+
+    if (isPng || isJpg) {
+      const ext = isPng ? 'png' : 'jpg';
+      for (let i = 0; i < buffers.length; i++) {
+        await fs.writeFile(
+          path.join(tmpDir, `frame-${String(i + 1).padStart(4, '0')}.${ext}`),
+          buffers[i],
+        );
+      }
+      await execFileAsync(ffmpegBin, [
+        '-y',
+        '-framerate',
+        String(fps),
+        '-i',
+        path.join(tmpDir, `frame-%04d.${ext}`),
+        '-vf',
+        'scale=max(128\\,trunc(iw/2)*2):max(128\\,trunc(ih/2)*2):flags=neighbor',
+        '-c:v',
+        'libx264',
+        '-pix_fmt',
+        'yuv420p',
+        '-movflags',
+        '+faststart',
+        outPath,
+      ]);
+    } else {
+      const side = Math.max(2, Math.floor(Math.sqrt(buffers[0].length / 3)));
+      const frameBytes = side * side * 3;
+      const rawPath = path.join(tmpDir, 'frames.rgb');
+      const normalized = buffers.map((b) => {
+        const out = Buffer.alloc(frameBytes);
+        b.copy(out, 0, 0, Math.min(b.length, frameBytes));
+        return out;
+      });
+      await fs.writeFile(rawPath, Buffer.concat(normalized));
+      await execFileAsync(ffmpegBin, [
+        '-y',
+        '-f',
+        'rawvideo',
+        '-pix_fmt',
+        'rgb24',
+        '-s',
+        `${side}x${side}`,
+        '-framerate',
+        String(fps),
+        '-i',
+        rawPath,
+        '-vf',
+        'scale=128:128:flags=neighbor',
+        '-c:v',
+        'libx264',
+        '-pix_fmt',
+        'yuv420p',
+        '-movflags',
+        '+faststart',
+        outPath,
+      ]);
+    }
+
+    const mp4 = await fs.readFile(outPath);
+    res.setHeader('Content-Type', 'video/mp4');
+    res.setHeader('Content-Disposition', `attachment; filename="${job.job_id}.mp4"`);
+    res.send(mp4);
+  } catch (err) {
+    const code = (err as NodeJS.ErrnoException)?.code;
+    if (code === 'ENOENT') {
+      res.status(503).json({
+        error: 'FFmpeg binary is not installed in this runtime; inspect individual PNG frames or run locally with ffmpeg installed.',
+      });
+    } else {
+      res.status(500).json({ error: err instanceof Error ? err.message : 'ffmpeg assembly failed' });
+    }
+  } finally {
+    await fs.rm(tmpDir, { recursive: true, force: true }).catch(() => {});
+  }
+});
+
+app.post('/manifests/verify', (req: Request, res: Response) => {
+  const manifest = req.body as JobManifest;
+  try {
+    verifyJobManifest(manifest);
+    res.json({
+      valid: true,
+      manifest_id: manifest.manifest_id,
+      job_id: manifest.job_id,
+      creator_id: manifest.creator_id,
+      frame_count: manifest.frames?.length ?? 0,
+    });
+  } catch (err) {
+    res.status(400).json({
+      valid: false,
+      error: err instanceof Error ? err.message : 'manifest verification failed',
+    });
+  }
+});
+
+function handleQuorum(req: Request, res: Response): void {
+  const result = computeQuorumInternal(paramStr(req.params.jobId));
+  res.status(result.status).json(result.body);
+}
+
+app.get('/jobs/:jobId/quorum', handleQuorum);
+app.get('/quorum/:jobId', handleQuorum);
+
+app.post('/tasks/claim', (req: Request, res: Response) => {
+  const result = claimTaskInternal((req.body ?? {}) as Record<string, unknown>);
+  res.status(result.status).json(result.body);
+});
+
+app.post('/tasks/reclaim', (req: Request, res: Response) => {
+  const forceAll = Boolean(req.body?.force);
+  const reclaimed = store.expireLeases(forceAll);
+  for (const taskId of reclaimed) {
+    const t = store.tasks.get(taskId);
+    store.verificationEvents.push({
+      event_id: `ev-${shortId()}`,
+      timestamp: new Date().toISOString(),
+      task_id: taskId,
+      job_id: t?.job_id ?? '-',
+      node_id: 'scheduler',
+      outcome: 'task_reassigned',
+      detail: `Reclaimed ${taskId} into pending pool`,
+    });
+  }
+  store.persist();
+  res.json({ reclaimed_count: reclaimed.length, reclaimed_tasks: reclaimed });
+});
+
+app.post('/tasks/:taskId/complete', (req: Request, res: Response) => {
+  const result = completeTaskInternal(
+    paramStr(req.params.taskId),
+    (req.body ?? {}) as Record<string, unknown>,
+  );
+  res.status(result.status).json(result.body);
 });
 
 app.get('/tasks/:taskId/output', (req: Request, res: Response) => {
@@ -965,8 +1102,8 @@ app.get('/ledger', (_req: Request, res: Response) => {
   res.json({
     transactions: store.transactions,
     count: store.transactions.length,
-    persistent: true,
-    storage_mode: 'atomic_json_file',
+    persistent: !IS_SERVERLESS,
+    storage_mode: IS_SERVERLESS ? 'ephemeral_tmp_json' : 'atomic_json_file',
     saved_at: store.lastSavedAt,
   });
 });
@@ -993,8 +1130,10 @@ app.post('/ledger/import', (req: Request, res: Response) => {
 });
 
 app.get('/worker/config', (req: Request, res: Response) => {
-  const proto = req.headers['x-forwarded-proto'] || req.protocol || 'http';
-  const host = req.headers['x-forwarded-host'] || req.get('host') || `127.0.0.1:${PORT}`;
+  const rawProto = req.headers['x-forwarded-proto'] || req.protocol || 'http';
+  const proto = String(Array.isArray(rawProto) ? rawProto[0] : rawProto).split(',')[0].trim();
+  const rawHost = req.headers['x-forwarded-host'] || req.get('host') || `127.0.0.1:${PORT}`;
+  const host = String(Array.isArray(rawHost) ? rawHost[0] : rawHost).split(',')[0].trim();
   res.json({
     service: 'Latent Bazaar Coordinator',
     version: '0.4.0',
@@ -1047,7 +1186,8 @@ app.get('/peers', (_req: Request, res: Response) => {
 app.get('/peers/discover', (req: Request, res: Response) => {
   const capability = typeof req.query.capability === 'string' ? req.query.capability : undefined;
   const protocol = typeof req.query.protocol === 'string' ? req.query.protocol : undefined;
-  const excludeNodeId = typeof req.query.exclude_node === 'string' ? req.query.exclude_node : undefined;
+  const excludeNodeId =
+    typeof req.query.exclude_node === 'string' ? req.query.exclude_node : undefined;
   const matches = store.peers.discover({ capability, protocol, excludeNodeId });
   res.json({
     count: matches.length,
@@ -1069,34 +1209,15 @@ app.post('/peers', (req: Request, res: Response) => {
 });
 
 app.post('/peers/record', (req: Request, res: Response) => {
-  const rec = req.body as PeerRecord;
-  try {
-    verifyRecord(rec);
-  } catch (err) {
-    const msg = err instanceof Error ? err.message : 'verification failed';
-    res.status(401).json({ error: `invalid peer record: ${msg}` });
-    return;
-  }
-  store.peers.upsert({
-    peer_id: rec.peer_id,
-    node_id: rec.node_id,
-    addrs: rec.addrs,
-    protocols: [PROTOCOL_TRANSFER, PROTOCOL_COMPUTE],
-    capabilities: rec.capabilities,
-  });
-  store.persist();
-  res.json({
-    message: 'signed peer record accepted',
-    peer_id: rec.peer_id,
-    node_id: rec.node_id,
-    seq: rec.seq,
-  });
+  const result = registerPeerRecordInternal(req.body as PeerRecord);
+  res.status(result.status).json(result.body);
 });
 
 app.get('/stream/info', (_req: Request, res: Response) => {
   res.json({
     protocol: PROTOCOL_TRANSFER,
     addr: streamHub.addr(),
+    mode: IS_SERVERLESS ? 'serverless_memory' : 'tcp_stream',
     note: 'Length-prefixed frames; production transport = libp2p NewStream',
   });
 });
@@ -1130,7 +1251,10 @@ app.get('/stream/get', async (req: Request, res: Response) => {
     return;
   }
   const remote = typeof req.query.addr === 'string' ? req.query.addr : '';
-  if (remote) {
+  const canUseTcp =
+    Boolean(remote) && !IS_SERVERLESS && remote !== 'serverless-memory' && !remote.endsWith(':0');
+
+  if (canUseTcp) {
     try {
       const data = await fetchStream(remote, cid);
       res.json({
@@ -1143,7 +1267,8 @@ app.get('/stream/get', async (req: Request, res: Response) => {
     }
     return;
   }
-  const data = streamHub.get(cid);
+
+  const data = findStreamBlob(cid);
   if (!data) {
     res.status(404).json({ error: 'cid not found' });
     return;
@@ -1158,22 +1283,27 @@ app.get('/stream/get', async (req: Request, res: Response) => {
 app.post('/sim/reset', (_req: Request, res: Response) => {
   store.resetAll();
   store.ensureAccount('creator-01', STARTER_CREATOR_CREDITS, `tx-${shortId()}`);
-  res.json({ message: 'coordinator state reset', starter_creator: 'creator-01', balance: STARTER_CREATOR_CREDITS });
+  res.json({
+    message: 'coordinator state reset',
+    starter_creator: 'creator-01',
+    balance: STARTER_CREATOR_CREDITS,
+  });
 });
 
-// Interactive 5-phone simulation endpoint supporting creator spend, workloads, and fault injection
-app.post('/sim/run', async (req: Request, res: Response) => {
-  const baseUrl = `http://127.0.0.1:${PORT}`;
-  const body = req.body ?? {};
-  const creatorId: string = body.creator_id || 'creator-01';
-  const frameCount: number = Math.min(10, Math.max(1, Number(body.frame_count) || 5));
-  const credits: number = Number(body.credits) > 0 ? Number(body.credits) : frameCount * 2.0;
-  const workload: string = ['seeded_hash', 'grayscale_pixel', 'onnx_mobile'].includes(body.workload)
-    ? body.workload
-    : 'tiny_conv';
-  const pocMode: string = ['seeded', 'redundant', 'hybrid'].includes(body.poc_mode)
-    ? body.poc_mode
-    : 'hybrid';
+async function runSimInternal(body: Record<string, unknown>): Promise<HandlerResult> {
+  const creatorId =
+    typeof body.creator_id === 'string' && body.creator_id ? body.creator_id : 'creator-01';
+  const frameCount = Math.min(10, Math.max(1, Number(body.frame_count) || 5));
+  const credits = Number(body.credits) > 0 ? Number(body.credits) : frameCount * 2.0;
+  const workload =
+    typeof body.workload === 'string' &&
+    ['seeded_hash', 'grayscale_pixel', 'onnx_mobile'].includes(body.workload)
+      ? body.workload
+      : 'tiny_conv';
+  const pocMode =
+    typeof body.poc_mode === 'string' && ['seeded', 'redundant', 'hybrid'].includes(body.poc_mode)
+      ? body.poc_mode
+      : 'hybrid';
   const injectFault: 'none' | 'invalid_hash' | 'node_offline' =
     body.inject_fault === 'invalid_hash' || body.inject_fault === 'node_offline'
       ? body.inject_fault
@@ -1188,23 +1318,15 @@ app.post('/sim/run', async (req: Request, res: Response) => {
       [`/ip4/10.0.0.${i + 1}/tcp/4001`],
       ['cpu', 'tiny_conv', 'seeded_hash'],
     );
-    await fetch(`${baseUrl}/peers/record`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(signed),
-    });
-    await fetch(`${baseUrl}/nodes/register`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        node_id: nodeId,
-        device: `Android-Phone-0${i + 1}`,
-        battery_pct: 92 - i * 4,
-        thermal_state: 'nominal',
-        peer_id: `peer-${nodeId}`,
-        capabilities: ['cpu', 'tiny_conv', 'seeded_hash'],
-        addrs: [`/ip4/10.0.0.${i + 1}/tcp/4001`],
-      }),
+    registerPeerRecordInternal(signed);
+    registerNodeInternal({
+      node_id: nodeId,
+      device: `Android-Phone-0${i + 1}`,
+      battery_pct: 92 - i * 4,
+      thermal_state: 'nominal',
+      peer_id: `peer-${nodeId}`,
+      capabilities: ['cpu', 'tiny_conv', 'seeded_hash'],
+      addrs: [`/ip4/10.0.0.${i + 1}/tcp/4001`],
     });
   }
 
@@ -1223,26 +1345,24 @@ app.post('/sim/run', async (req: Request, res: Response) => {
       buf[j * 3 + 1] = (c[1] + j) % 256;
       buf[j * 3 + 2] = c[2];
     }
-    return { name: `scene_f${String(idx + 1).padStart(4, '0')}.png`, image_base64: buf.toString('base64') };
+    return {
+      name: `scene_f${String(idx + 1).padStart(4, '0')}.png`,
+      image_base64: buf.toString('base64'),
+    };
   });
 
-  const jobResp = await fetch(`${baseUrl}/jobs`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      type: 'image',
-      frames,
-      credits,
-      workload,
-      poc_mode: pocMode,
-      creator_id: creatorId,
-    }),
+  const jobResp = createJobInternal({
+    type: 'image',
+    frames,
+    credits,
+    workload,
+    poc_mode: pocMode,
+    creator_id: creatorId,
   });
-  const jobJson = (await jobResp.json()) as { job_id?: string; tasks?: number; error?: string };
-  if (!jobResp.ok || !jobJson.job_id) {
-    res.status(jobResp.status).json(jobJson);
-    return;
+  if (jobResp.status >= 400 || !jobResp.body.job_id) {
+    return jobResp;
   }
+  const jobId = String(jobResp.body.job_id);
 
   let injectedInvalidOnce = injectFault === 'invalid_hash';
   let injectedOfflineOnce = injectFault === 'node_offline';
@@ -1256,33 +1376,28 @@ app.post('/sim/run', async (req: Request, res: Response) => {
         if (currentNode?.status === 'offline') {
           break;
         }
-        const claim = await fetch(`${baseUrl}/tasks/claim`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            node_id: nodeId,
-            battery_pct: currentNode?.battery_pct ?? 82,
-            thermal_state: 'nominal',
-          }),
-        }).then((r) => r.json() as Promise<{ task: TaskRecord | null }>);
-
-        if (!claim.task) {
+        const claim = claimTaskInternal({
+          node_id: nodeId,
+          battery_pct: currentNode?.battery_pct ?? 82,
+          thermal_state: 'nominal',
+        });
+        const claimedTask = (claim.body.task as TaskRecord | null) ?? null;
+        if (!claimedTask) {
           idle++;
           continue;
         }
         idle = 0;
-        const t = claim.task;
 
         if (injectedOfflineOnce && nodeId === 'phone-05') {
           injectedOfflineOnce = false;
-          const off = await fetch(`${baseUrl}/nodes/${nodeId}/offline`, { method: 'POST' }).then((r) => r.json());
-          workerLogs.push({ node_id: nodeId, task_id: t.task_id, simulated_offline: off });
+          const off = reclaimNodeTasksInternal(nodeId);
+          workerLogs.push({ node_id: nodeId, task_id: claimedTask.task_id, simulated_offline: off.body });
           break;
         }
 
-        const raw = Buffer.from(t.image_base64 ?? '', 'base64');
+        const raw = Buffer.from(claimedTask.image_base64 ?? '', 'base64');
         let out: Buffer;
-        if (t.workload === 'grayscale_pixel') {
+        if (claimedTask.workload === 'grayscale_pixel') {
           out = runGrayscalePixel(raw);
         } else {
           out = Buffer.from(raw);
@@ -1292,73 +1407,65 @@ app.post('/sim/run', async (req: Request, res: Response) => {
           }
         }
         const outSha = sha256Hex(out);
-        const seedBuf = Buffer.from(t.seed ?? '', 'hex');
+        const seedBuf = Buffer.from(claimedTask.seed ?? '', 'hex');
         let resultHash: string;
-        if (t.workload === 'seeded_hash') {
+        if (claimedTask.workload === 'seeded_hash') {
           resultHash = runSeededHash(raw, seedBuf);
-        } else if (t.workload === 'grayscale_pixel') {
+        } else if (claimedTask.workload === 'grayscale_pixel') {
           resultHash = runSeededHash(out, seedBuf);
         } else {
           resultHash = combineSeededTiny(raw, seedBuf);
         }
 
-        if (injectedInvalidOnce && nodeId === 'phone-03' && !t.is_challenge) {
+        if (injectedInvalidOnce && nodeId === 'phone-03' && !claimedTask.is_challenge) {
           injectedInvalidOnce = false;
           resultHash = '0'.repeat(64);
         }
 
-        const done = await fetch(`${baseUrl}/tasks/${t.task_id}/complete`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            node_id: nodeId,
-            output_base64: out.toString('base64'),
-            output_sha256: outSha,
-            result_hash: resultHash,
-            battery_pct: currentNode?.battery_pct ?? 82,
-            thermal_state: 'nominal',
-          }),
-        }).then((r) => r.json());
+        const done = completeTaskInternal(claimedTask.task_id, {
+          node_id: nodeId,
+          output_base64: out.toString('base64'),
+          output_sha256: outSha,
+          result_hash: resultHash,
+          battery_pct: currentNode?.battery_pct ?? 82,
+          thermal_state: 'nominal',
+        });
 
-        workerLogs.push({ node_id: nodeId, task_id: t.task_id, result: done });
+        workerLogs.push({ node_id: nodeId, task_id: claimedTask.task_id, result: done.body });
       }
     }),
   );
 
-  const quorum = await fetch(`${baseUrl}/quorum/${jobJson.job_id}`).then((r) => r.json());
-  const jobDetail = await fetch(`${baseUrl}/jobs/${jobJson.job_id}`).then((r) => r.json());
-  res.json({
-    job: jobDetail,
-    quorum,
-    completed_events: workerLogs.length,
-    worker_logs: workerLogs,
-  });
-});
+  const quorum = computeQuorumInternal(jobId);
+  const jobDetail = getJobDetailInternal(jobId);
+  return {
+    status: 200,
+    body: {
+      job: jobDetail.body,
+      quorum: quorum.body,
+      completed_events: workerLogs.length,
+      worker_logs: workerLogs,
+    },
+  };
+}
 
-app.post('/sim/process-job', async (req: Request, res: Response) => {
-  const baseUrl = `http://127.0.0.1:${PORT}`;
-  const jobId: string = req.body?.job_id ?? '';
+async function processJobSimInternal(jobId: string): Promise<HandlerResult> {
   if (!jobId || !store.jobs.has(jobId)) {
-    res.status(404).json({ error: 'job not found' });
-    return;
+    return { status: 404, body: { error: 'job not found' } };
   }
 
   const nodes = ['phone-01', 'phone-02', 'phone-03', 'phone-04', 'phone-05'];
   for (let i = 0; i < nodes.length; i++) {
     const nodeId = nodes[i];
     if (!store.nodes.has(nodeId)) {
-      await fetch(`${baseUrl}/nodes/register`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          node_id: nodeId,
-          device: `Android-Phone-0${i + 1}`,
-          battery_pct: 92 - i * 4,
-          thermal_state: 'nominal',
-          peer_id: `peer-${nodeId}`,
-          capabilities: ['cpu', 'tiny_conv', 'seeded_hash', 'grayscale_pixel'],
-          addrs: [`/ip4/10.0.0.${i + 1}/tcp/4001`],
-        }),
+      registerNodeInternal({
+        node_id: nodeId,
+        device: `Android-Phone-0${i + 1}`,
+        battery_pct: 92 - i * 4,
+        thermal_state: 'nominal',
+        peer_id: `peer-${nodeId}`,
+        capabilities: ['cpu', 'tiny_conv', 'seeded_hash', 'grayscale_pixel'],
+        addrs: [`/ip4/10.0.0.${i + 1}/tcp/4001`],
       });
     }
   }
@@ -1368,17 +1475,17 @@ app.post('/sim/process-job', async (req: Request, res: Response) => {
     nodes.map(async (nodeId) => {
       let idle = 0;
       while (idle < 5) {
-        const claim = await fetch(`${baseUrl}/tasks/claim`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ node_id: nodeId, battery_pct: 85, thermal_state: 'nominal' }),
-        }).then((r) => r.json() as Promise<{ task: TaskRecord | null }>);
-        if (!claim.task) {
+        const claim = claimTaskInternal({
+          node_id: nodeId,
+          battery_pct: 85,
+          thermal_state: 'nominal',
+        });
+        const t = (claim.body.task as TaskRecord | null) ?? null;
+        if (!t) {
           idle++;
           continue;
         }
         idle = 0;
-        const t = claim.task;
         const raw = Buffer.from(t.image_base64 ?? '', 'base64');
         const out = t.workload === 'grayscale_pixel' ? runGrayscalePixel(raw) : Buffer.from(raw);
         if (t.workload !== 'grayscale_pixel' && out.length > 20) {
@@ -1394,39 +1501,49 @@ app.post('/sim/process-job', async (req: Request, res: Response) => {
               ? runSeededHash(out, seedBuf)
               : combineSeededTiny(raw, seedBuf);
 
-        const done = await fetch(`${baseUrl}/tasks/${t.task_id}/complete`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            node_id: nodeId,
-            output_base64: out.toString('base64'),
-            output_sha256: outSha,
-            result_hash: resultHash,
-            battery_pct: 85,
-            thermal_state: 'nominal',
-          }),
-        }).then((r) => r.json());
-        workerLogs.push({ node_id: nodeId, task_id: t.task_id, result: done });
+        const done = completeTaskInternal(t.task_id, {
+          node_id: nodeId,
+          output_base64: out.toString('base64'),
+          output_sha256: outSha,
+          result_hash: resultHash,
+          battery_pct: 85,
+          thermal_state: 'nominal',
+        });
+        workerLogs.push({ node_id: nodeId, task_id: t.task_id, result: done.body });
       }
     }),
   );
 
-  const quorum = await fetch(`${baseUrl}/quorum/${jobId}`).then((r) => r.json());
-  const jobDetail = await fetch(`${baseUrl}/jobs/${jobId}`).then((r) => r.json());
-  res.json({ job: jobDetail, quorum, completed_events: workerLogs.length });
+  const quorum = computeQuorumInternal(jobId);
+  const jobDetail = getJobDetailInternal(jobId);
+  return {
+    status: 200,
+    body: { job: jobDetail.body, quorum: quorum.body, completed_events: workerLogs.length },
+  };
+}
+
+// Interactive 5-phone simulation endpoints supporting creator spend, workloads, and fault injection
+app.post('/sim/run', async (req: Request, res: Response) => {
+  const result = await runSimInternal((req.body ?? {}) as Record<string, unknown>);
+  res.status(result.status).json(result.body);
+});
+
+app.post('/sim/process-job', async (req: Request, res: Response) => {
+  const jobId = typeof req.body?.job_id === 'string' ? req.body.job_id : '';
+  const result = await processJobSimInternal(jobId);
+  res.status(result.status).json(result.body);
 });
 
 app.post('/sim/smoke', async (req: Request, res: Response) => {
-  const forward = await fetch(`http://127.0.0.1:${PORT}/sim/run`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(req.body ?? {}),
-  });
-  const data = await forward.json();
-  res.status(forward.status).json(data);
+  const result = await runSimInternal((req.body ?? {}) as Record<string, unknown>);
+  res.status(result.status).json(result.body);
 });
 
-app.listen(PORT, HOST, () => {
-  store.ensureAccount('creator-01', STARTER_CREATOR_CREDITS, `tx-${shortId()}`);
-  console.log(`Latent Bazaar Coordinator v0.4.0 listening on http://${HOST}:${PORT}`);
-});
+if (!IS_SERVERLESS && process.env.LB_NO_LISTEN !== '1') {
+  app.listen(PORT, HOST, () => {
+    console.log(`Latent Bazaar Coordinator v0.4.0 listening on http://${HOST}:${PORT}`);
+  });
+}
+
+export { app };
+export default app;

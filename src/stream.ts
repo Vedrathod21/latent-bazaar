@@ -30,6 +30,10 @@ export class StreamHub {
     return this.boundAddr;
   }
 
+  setAddr(addr: string): void {
+    this.boundAddr = addr;
+  }
+
   listen(host = '127.0.0.1', port = 0): Promise<string> {
     return new Promise((resolve) => {
       const srv = net.createServer((socket) => {

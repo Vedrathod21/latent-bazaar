@@ -11,6 +11,9 @@
     "lint": "tsc --noEmit",
     "test": "node scripts/verify_mvp.mjs"
   },
+  "engines": {
+    "node": "22.x"
+  },
   "dependencies": {
     "@types/express": "^5.0.6",
     "@types/node": "^26.6.12",

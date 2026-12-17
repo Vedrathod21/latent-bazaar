@@ -254,8 +254,9 @@ async function refreshAll() {
   // Ledger persistence meta
   const persistMeta = document.getElementById('ledger-persist-meta');
   if (persistMeta) {
+    const modeLabel = ledgerRes.storage_mode === 'ephemeral_tmp_json' ? 'Ephemeral serverless ledger' : 'File-backed ledger';
     const savedLabel = ledgerRes.saved_at ? `Last persisted: ${new Date(ledgerRes.saved_at).toLocaleTimeString()}` : 'Ready to persist';
-    persistMeta.textContent = `File-backed ledger (${ledgerRes.count} entries) · ${savedLabel}`;
+    persistMeta.textContent = `${modeLabel} (${ledgerRes.count} entries) · ${savedLabel}`;
   }
 
   // Ledger table
@@ -553,6 +554,35 @@ window.inspectJobOutput = async function (jobId) {
     showBanner(err.message, 'error');
   }
 };
+
+const downloadVideoBtn = document.getElementById('btn-download-video');
+if (downloadVideoBtn) {
+  downloadVideoBtn.addEventListener('click', async (e) => {
+    const href = downloadVideoBtn.getAttribute('href');
+    if (!href || href === '#') return;
+    e.preventDefault();
+    clearBanner();
+    try {
+      const res = await fetch(href);
+      const ctype = res.headers.get('content-type') || '';
+      if (!res.ok || !ctype.includes('video/mp4')) {
+        const errBody = await res.json().catch(() => ({}));
+        throw new Error(errBody.error || `Video export unavailable (HTTP ${res.status})`);
+      }
+      const blob = await res.blob();
+      const blobUrl = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = blobUrl;
+      a.download = downloadVideoBtn.getAttribute('download') || 'latent-bazaar-output.mp4';
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(blobUrl);
+    } catch (err) {
+      showBanner(err.message, 'error');
+    }
+  });
+}
 
 document.getElementById('btn-close-output').addEventListener('click', () => {
   document.getElementById('output-preview-card').style.display = 'none';

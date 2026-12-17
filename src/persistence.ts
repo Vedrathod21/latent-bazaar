@@ -1,4 +1,5 @@
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { JobManifest } from './manifest.js';
 import { Peer } from './p2p.js';
@@ -8,6 +9,17 @@ import {
   TaskRecord,
   VerificationEvent,
 } from './store.js';
+
+export function isServerlessRuntime(): boolean {
+  return Boolean(process.env.VERCEL || process.env.AWS_LAMBDA_FUNCTION_NAME);
+}
+
+export function resolveDataDir(): string {
+  if (isServerlessRuntime()) {
+    return path.join(os.tmpdir(), 'latent-bazaar');
+  }
+  return path.resolve(process.cwd(), 'data');
+}
 
 export interface SerializedJob {
   job_id: string;
@@ -43,7 +55,7 @@ export class StatePersistence {
     const resolved =
       filePath ||
       process.env.LB_STATE_PATH ||
-      path.resolve(process.cwd(), 'data', 'latent_bazaar_state.json');
+      path.join(resolveDataDir(), 'latent_bazaar_state.json');
     this.filePath = resolved;
   }
 
