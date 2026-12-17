@@ -1,6 +1,6 @@
 {
   "version": "0.4.0",
-  "saved_at": "2026-12-17T13:20:02.727Z",
+  "saved_at": "2026-12-17T13:21:49.336Z",
   "nodes": [],
   "accounts": {
     "creator-01": 20
@@ -9,13 +9,13 @@
   "tasks": [],
   "transactions": [
     {
-      "tx_id": "tx-b69489a1",
+      "tx_id": "tx-28d53f39",
       "node_id": "creator-01",
       "job_id": "-",
       "task_id": "-",
       "amount": 20,
       "type": "mint",
-      "timestamp": "2026-12-17T13:20:02.727Z",
+      "timestamp": "2026-12-17T13:21:49.336Z",
       "description": "Starter creator grant for creator-01"
     }
   ],
