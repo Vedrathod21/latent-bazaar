@@ -23,6 +23,6 @@ Output SHA-256 hashing checks byte integrity only, **not** honest execution. Lat
 
 ## 4. Production Security Roadmap (Pending Beyond v0.4.0)
 
-- Persist creator/coordinator Ed25519 keypairs across restarts (current coordinator keypair in `src/manifest.ts` is generated per boot).
 - Add device key-attestation (Android Keystore StrongBox/TEE) and bearer auth tokens on API routes before public WAN exposure.
 - Replace loopback `StreamHub` with authenticated WAN `libp2p` Noise/TLS streams + Kademlia DHT.
+- *(Implemented in v0.4.0)* Coordinator Ed25519 manifest keypair persists in `data/coordinator_ed25519.json` (`0600`) across restarts and is exposed via `/health` (`manifest_public_key`).

@@ -1,4 +1,6 @@
 import crypto from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
 
 export interface ManifestFrameEntry {
   name: string;
@@ -24,12 +26,62 @@ export interface JobManifest {
 
 const ED25519_SPKI_PREFIX = Buffer.from('302a300506032b6570032100', 'hex');
 
-// Ephemeral coordinator/creator Ed25519 signing identity for job manifests.
-const manifestKeys = crypto.generateKeyPairSync('ed25519');
+function loadOrCreateManifestKeys(): { privateKey: crypto.KeyObject; publicKey: crypto.KeyObject } {
+  const statePath =
+    process.env.LB_STATE_PATH || path.resolve(process.cwd(), 'data', 'latent_bazaar_state.json');
+  const keyPath = path.join(path.dirname(statePath), 'coordinator_ed25519.json');
+
+  try {
+    if (fs.existsSync(keyPath)) {
+      const parsed = JSON.parse(fs.readFileSync(keyPath, 'utf8')) as {
+        private_pem?: string;
+        public_pem?: string;
+      };
+      if (parsed.private_pem && parsed.public_pem) {
+        return {
+          privateKey: crypto.createPrivateKey(parsed.private_pem),
+          publicKey: crypto.createPublicKey(parsed.public_pem),
+        };
+      }
+    }
+  } catch {
+    // Regenerate on unreadable keystore
+  }
+
+  const generated = crypto.generateKeyPairSync('ed25519');
+  try {
+    fs.mkdirSync(path.dirname(keyPath), { recursive: true });
+    const tmp = `${keyPath}.tmp`;
+    fs.writeFileSync(
+      tmp,
+      JSON.stringify(
+        {
+          alg: 'ed25519',
+          created_at: new Date().toISOString(),
+          public_pem: generated.publicKey.export({ format: 'pem', type: 'spki' }),
+          private_pem: generated.privateKey.export({ format: 'pem', type: 'pkcs8' }),
+        },
+        null,
+        2,
+      ),
+      { encoding: 'utf8', mode: 0o600 },
+    );
+    fs.renameSync(tmp, keyPath);
+  } catch {
+    // Fallback to in-memory keypair if directory is read-only
+  }
+  return generated;
+}
+
+const manifestKeys = loadOrCreateManifestKeys();
 const rawPublicKeyB64 = manifestKeys.publicKey
   .export({ format: 'der', type: 'spki' })
   .subarray(ED25519_SPKI_PREFIX.length)
   .toString('base64');
+
+export function getCoordinatorPublicKey(): string {
+  return rawPublicKeyB64;
+}
 
 export function computeCid(data: Buffer): string {
   const digest = crypto.createHash('sha256').update(data).digest('hex');

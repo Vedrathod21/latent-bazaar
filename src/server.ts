@@ -12,6 +12,7 @@ import { createSignedRecord, PeerRecord, verifyRecord } from './identity.js';
 import {
   computeCid,
   createJobManifest,
+  getCoordinatorPublicKey,
   JobManifest,
   ManifestFrameEntry,
   verifyJobManifest,
@@ -126,6 +127,7 @@ app.get('/health', (_req: Request, res: Response) => {
       mode: 'atomic_json_file',
       saved_at: store.lastSavedAt,
     },
+    manifest_public_key: getCoordinatorPublicKey(),
     timestamp: new Date().toISOString(),
   });
 });
@@ -1004,6 +1006,7 @@ app.get('/worker/config', (req: Request, res: Response) => {
     },
     supported_workloads: ['tiny_conv', 'seeded_hash', 'grayscale_pixel', 'onnx_mobile'],
     android_project_dir: 'android-worker/',
+    manifest_public_key: getCoordinatorPublicKey(),
     endpoints: {
       register: '/nodes/register',
       signed_peer: '/peers/record',
