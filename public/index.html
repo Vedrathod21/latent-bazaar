@@ -1,0 +1,683 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Latent Bazaar — Mobile Compute Marketplace MVP</title>
+  <meta name="description" content="Decentralized mobile cinematic compute marketplace coordinator with proof-of-compute verification, majority quorum, and credit ledger." />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <style>
+    :root {
+      --bg: #f8fafc;
+      --surface: #ffffff;
+      --surface-muted: #f1f5f9;
+      --border: #e2e8f0;
+      --text: #0f172a;
+      --text-muted: #475569;
+      --text-subtle: #64748b;
+      --accent: #0f172a;
+      --accent-hover: #1e293b;
+      --green: #15803d;
+      --amber: #b45309;
+      --red: #b91c1c;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.5;
+      -webkit-font-smoothing: antialiased;
+    }
+    .mono {
+      font-family: 'JetBrains Mono', ui-monospace, monospace;
+      font-variant-numeric: tabular-nums;
+    }
+    .layout {
+      display: grid;
+      grid-template-columns: 256px 1fr;
+      min-height: 100vh;
+    }
+    aside {
+      background: var(--surface);
+      border-right: 1px solid var(--border);
+      padding: 20px 16px;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+    }
+    .brand {
+      font-size: 16px;
+      font-weight: 700;
+      letter-spacing: -0.01em;
+      color: var(--text);
+      padding: 4px 10px 16px;
+      border-bottom: 1px solid var(--border);
+      margin-bottom: 16px;
+    }
+    .nav {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+    .nav button {
+      text-align: left;
+      background: transparent;
+      border: 0;
+      border-radius: 6px;
+      padding: 10px 12px;
+      font-family: inherit;
+      font-size: 14px;
+      font-weight: 500;
+      color: var(--text-muted);
+      cursor: pointer;
+      white-space: nowrap;
+      transition: background 150ms ease, color 150ms ease;
+    }
+    .nav button:hover {
+      background: var(--surface-muted);
+      color: var(--text);
+    }
+    .nav button.active {
+      background: var(--accent);
+      color: #ffffff;
+    }
+    .scope-note {
+      font-size: 12px;
+      color: var(--text-subtle);
+      border-top: 1px solid var(--border);
+      padding-top: 14px;
+      line-height: 1.45;
+    }
+    .main-col {
+      display: flex;
+      flex-direction: column;
+      min-width: 0;
+    }
+    header {
+      background: var(--surface);
+      border-bottom: 1px solid var(--border);
+      padding: 14px 28px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 24px;
+    }
+    .breadcrumb {
+      font-size: 14px;
+      color: var(--text-muted);
+      white-space: nowrap;
+    }
+    .breadcrumb strong {
+      color: var(--text);
+      font-weight: 600;
+    }
+    .header-actions {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex-shrink: 0;
+    }
+    .btn {
+      font-family: inherit;
+      font-size: 13px;
+      font-weight: 600;
+      padding: 9px 16px;
+      border-radius: 6px;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--text);
+      cursor: pointer;
+      white-space: nowrap;
+      transition: background 150ms ease, border-color 150ms ease;
+    }
+    .btn:hover:not(:disabled) {
+      background: var(--surface-muted);
+    }
+    .btn:disabled {
+      opacity: 0.55;
+      cursor: not-allowed;
+    }
+    .btn-primary {
+      background: var(--accent);
+      color: #ffffff;
+      border-color: var(--accent);
+    }
+    .btn-primary:hover:not(:disabled) {
+      background: var(--accent-hover);
+    }
+    .btn-sm {
+      padding: 6px 12px;
+      font-size: 12px;
+    }
+    main {
+      padding: 24px 28px 40px;
+      max-width: 1200px;
+      width: 100%;
+    }
+    .section {
+      display: none;
+    }
+    .section.active {
+      display: block;
+    }
+    .kpi-grid {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 16px;
+      margin-bottom: 24px;
+    }
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 18px 20px;
+    }
+    .kpi-label {
+      font-size: 12px;
+      font-weight: 500;
+      color: var(--text-subtle);
+      margin-bottom: 6px;
+    }
+    .kpi-value {
+      font-size: 24px;
+      font-weight: 700;
+      color: var(--text);
+    }
+    .kpi-sub {
+      font-size: 12px;
+      color: var(--text-subtle);
+      margin-top: 4px;
+    }
+    .two-col {
+      display: grid;
+      grid-template-columns: 1.25fr 1fr;
+      gap: 20px;
+      margin-bottom: 24px;
+      align-items: stretch;
+    }
+    h2 {
+      font-size: 16px;
+      font-weight: 600;
+      margin: 0 0 6px;
+      color: var(--text);
+    }
+    .muted {
+      color: var(--text-muted);
+      font-size: 13px;
+      margin: 0 0 14px;
+    }
+    .step-row {
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 16px;
+      padding: 14px 0;
+      border-top: 1px solid var(--border);
+    }
+    .step-row:first-of-type {
+      border-top: 0;
+      padding-top: 6px;
+    }
+    .step-title {
+      font-size: 14px;
+      font-weight: 600;
+      color: var(--text);
+      margin-bottom: 3px;
+    }
+    .step-desc {
+      font-size: 13px;
+      color: var(--text-muted);
+    }
+    .table-wrap {
+      overflow-x: auto;
+    }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 13px;
+    }
+    th {
+      text-align: left;
+      font-weight: 600;
+      color: var(--text-subtle);
+      border-bottom: 1px solid var(--border);
+      padding: 10px 12px;
+      white-space: nowrap;
+    }
+    td {
+      padding: 10px 12px;
+      border-bottom: 1px solid var(--border);
+      color: var(--text);
+      vertical-align: middle;
+    }
+    tr:last-child td {
+      border-bottom: 0;
+    }
+    .num {
+      text-align: right;
+    }
+    .status-ok { color: var(--green); font-weight: 600; }
+    .status-warn { color: var(--amber); font-weight: 600; }
+    .status-bad { color: var(--red); font-weight: 600; }
+    .form-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 16px;
+      margin-bottom: 16px;
+    }
+    label {
+      display: block;
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--text-muted);
+      margin-bottom: 6px;
+    }
+    input, select {
+      width: 100%;
+      padding: 9px 11px;
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      font-family: inherit;
+      font-size: 13px;
+      color: var(--text);
+      background: var(--surface);
+    }
+    .banner {
+      padding: 12px 16px;
+      border-radius: 6px;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      font-size: 13px;
+      margin-bottom: 20px;
+      display: none;
+    }
+    .banner.visible { display: block; }
+    .banner.error { border-color: #fecaca; background: #fef2f2; color: var(--red); }
+    .banner.success { border-color: #bbf7d0; background: #f0fdf4; color: var(--green); }
+    .empty {
+      padding: 24px;
+      text-align: center;
+      color: var(--text-subtle);
+      font-size: 13px;
+    }
+    .frames-strip {
+      display: grid;
+      grid-template-columns: repeat(5, minmax(0, 1fr));
+      gap: 12px;
+      margin-top: 12px;
+    }
+    .frame-item {
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 10px;
+      background: var(--bg);
+    }
+    .frame-swatch {
+      height: 44px;
+      border-radius: 4px;
+      margin-bottom: 8px;
+      border: 1px solid rgba(15, 23, 42, 0.08);
+    }
+    .frame-meta {
+      font-size: 12px;
+      color: var(--text-muted);
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    @media (max-width: 980px) {
+      .layout { grid-template-columns: 1fr; }
+      aside { border-right: 0; border-bottom: 1px solid var(--border); }
+      .kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .two-col, .form-grid { grid-template-columns: 1fr; }
+      .frames-strip { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    }
+  </style>
+</head>
+<body>
+  <div class="layout">
+    <aside>
+      <div>
+        <div class="brand">Latent Bazaar</div>
+        <nav class="nav" aria-label="Workspace navigation">
+          <button class="active" data-tab="overview">Five-Phone MVP</button>
+          <button data-tab="creator">Creator Studio</button>
+          <button data-tab="nodes">Nodes &amp; Peers</button>
+          <button data-tab="verification">Verification &amp; Quorum</button>
+          <button data-tab="ledger">Credit Ledger</button>
+        </nav>
+      </div>
+      <div class="scope-note">
+        Coordinator v0.4.0<br />
+        File-backed persistent ledger + Android Kotlin worker module (<span class="mono">android-worker/</span>).
+      </div>
+    </aside>
+
+    <div class="main-col">
+      <header>
+        <div class="breadcrumb">Latent Bazaar / <strong id="crumb">Five-Phone MVP</strong></div>
+        <div class="header-actions">
+          <button class="btn" id="btn-reset">Reset Network</button>
+          <button class="btn btn-primary" id="btn-run-primary">Run 5-Phone Render</button>
+        </div>
+      </header>
+
+      <main>
+        <div id="banner" class="banner" role="status"></div>
+
+        <section id="tab-overview" class="section active">
+          <div class="kpi-grid">
+            <div class="card">
+              <div class="kpi-label">Connected Phones</div>
+              <div class="kpi-value mono" id="kpi-nodes">0 / 5</div>
+              <div class="kpi-sub" id="kpi-peers">0 signed P2P peers</div>
+            </div>
+            <div class="card">
+              <div class="kpi-label">Completed Render Jobs</div>
+              <div class="kpi-value mono" id="kpi-jobs">0</div>
+              <div class="kpi-sub" id="kpi-tasks">0 tasks settled</div>
+            </div>
+            <div class="card">
+              <div class="kpi-label">Credits Circulated</div>
+              <div class="kpi-value mono" id="kpi-credits">0.00</div>
+              <div class="kpi-sub" id="kpi-creator-bal">creator-01: 20.00 cr</div>
+            </div>
+            <div class="card">
+              <div class="kpi-label">PoC Verification</div>
+              <div class="kpi-value mono" id="kpi-poc">0 pass</div>
+              <div class="kpi-sub" id="kpi-rejects">0 rejected · 0 reassigned</div>
+            </div>
+          </div>
+
+          <div class="two-col">
+            <div class="card">
+              <h2>First MVP Workflow (5 Phones + Credit Re-Spend)</h2>
+              <p class="muted">Execute the closed credit loop: earn credits by computing frames on 5 phones, then spend those earned credits to trigger another render.</p>
+
+              <div class="step-row">
+                <div>
+                  <div class="step-title">Step 1 — 5 Phones Render 5 Frames (10 Credits)</div>
+                  <div class="step-desc">Creator <span class="mono">creator-01</span> spends 10 credits. Phones <span class="mono">phone-01..05</span> verify Ed25519 peer records, run <span class="mono">tiny_conv</span>, pass seeded PoC, and earn 2.0 credits each.</div>
+                </div>
+                <button class="btn btn-primary btn-sm" id="btn-step1">Run Step 1</button>
+              </div>
+
+              <div class="step-row">
+                <div>
+                  <div class="step-title">Step 2 — Phone Spends Earned Credits for Render #2</div>
+                  <div class="step-desc">Node <span class="mono">phone-01</span> acts as creator and spends its earned <span class="mono">2.0</span> credits to render a 2-credit frame across the network.</div>
+                </div>
+                <button class="btn btn-sm" id="btn-step2">Spend &amp; Render #2</button>
+              </div>
+
+              <div class="step-row">
+                <div>
+                  <div class="step-title">Verification Tests — Fraud &amp; Node Failure</div>
+                  <div class="step-desc">Test Proof-of-Compute rejection on a tampered hash or simulate a phone dropping offline mid-lease.</div>
+                </div>
+                <div style="display:flex; gap:8px; flex-shrink:0;">
+                  <button class="btn btn-sm" id="btn-fault-hash">Test Invalid Hash</button>
+                  <button class="btn btn-sm" id="btn-fault-offline">Test Node Drop</button>
+                </div>
+              </div>
+            </div>
+
+            <div class="card">
+              <h2>Latest Job Quorum &amp; Frame Decomposition</h2>
+              <p class="muted" id="latest-job-meta">No render job executed yet.</p>
+              <div id="latest-job-frames" class="empty">Run Step 1 to inspect the 5 distributed frames and quorum tournament scores.</div>
+            </div>
+          </div>
+
+          <div class="card">
+            <h2>Five-Phone Compute Cluster</h2>
+            <p class="muted">Battery, thermal limits (&lt;15% battery or serious/critical thermal blocks task claims), reputation, and earned credits.</p>
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Node ID</th>
+                    <th>Device</th>
+                    <th>Status</th>
+                    <th class="num">Battery</th>
+                    <th>Thermal</th>
+                    <th class="num">Tasks</th>
+                    <th class="num">Reputation</th>
+                    <th class="num">Credits</th>
+                  </tr>
+                </thead>
+                <tbody id="overview-nodes-body">
+                  <tr><td colspan="8" class="empty">No compute phones connected yet. Click "Run 5-Phone Render" to connect phones 01–05.</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+
+        <section id="tab-creator" class="section">
+          <div class="two-col">
+            <div class="card">
+              <h2>Submit Distributed Render Job</h2>
+              <p class="muted">Choose any account with sufficient balance (starter creator or a phone that earned credits) to dispatch frames across the network.</p>
+              <form id="job-form">
+                <div class="form-grid">
+                  <div>
+                    <label for="f-creator">Creator Account</label>
+                    <select id="f-creator"></select>
+                  </div>
+                  <div>
+                    <label for="f-frames">Frames (1–10)</label>
+                    <input id="f-frames" type="number" min="1" max="10" value="5" />
+                  </div>
+                  <div>
+                    <label for="f-credits">Credit Budget</label>
+                    <input id="f-credits" type="number" min="0.5" step="0.5" value="10" />
+                  </div>
+                  <div>
+                    <label for="f-workload">AI Workload</label>
+                    <select id="f-workload">
+                      <option value="tiny_conv">tiny_conv (8-channel CNN stem)</option>
+                      <option value="seeded_hash">seeded_hash (deterministic fingerprint)</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label for="f-poc">Verification Mode</label>
+                    <select id="f-poc">
+                      <option value="hybrid">hybrid (seeded + redundant + spot-check)</option>
+                      <option value="seeded">seeded (seed-bound challenge)</option>
+                      <option value="redundant">redundant (multi-phone replica)</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label for="f-fault">Fault Simulation</label>
+                    <select id="f-fault">
+                      <option value="none">None (honest cluster)</option>
+                      <option value="invalid_hash">Inject invalid PoC hash on phone-03</option>
+                      <option value="node_offline">Drop phone-05 offline mid-lease</option>
+                    </select>
+                  </div>
+                </div>
+                <button class="btn btn-primary" type="submit">Dispatch Render Job</button>
+              </form>
+            </div>
+
+            <div class="card">
+              <h2>Account Balances</h2>
+              <p class="muted">Both creators and phone providers share the same non-monetary credit unit.</p>
+              <div class="table-wrap">
+                <table>
+                  <thead>
+                    <tr>
+                      <th>Account ID</th>
+                      <th>Role</th>
+                      <th class="num">Balance</th>
+                    </tr>
+                  </thead>
+                  <tbody id="accounts-body"></tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+
+          <div class="card">
+            <h2>Job Queue &amp; History</h2>
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Job ID</th>
+                    <th>Creator</th>
+                    <th>Workload</th>
+                    <th>PoC Mode</th>
+                    <th>Status</th>
+                    <th class="num">Tasks</th>
+                    <th class="num">Budget</th>
+                    <th class="num">Awarded</th>
+                  </tr>
+                </thead>
+                <tbody id="jobs-body"></tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+
+        <section id="tab-nodes" class="section">
+          <div class="card" style="margin-bottom:20px;">
+            <h2>Register Compute Node</h2>
+            <p class="muted">Manually enroll a smartphone node into the P2P registry.</p>
+            <form id="node-form" style="display:grid; grid-template-columns: 1fr 1fr 120px 140px auto; gap:12px; align-items:end;">
+              <div>
+                <label for="n-id">Node ID</label>
+                <input id="n-id" placeholder="phone-06" required />
+              </div>
+              <div>
+                <label for="n-device">Device Model</label>
+                <input id="n-device" value="Android-Pixel-8" />
+              </div>
+              <div>
+                <label for="n-bat">Battery %</label>
+                <input id="n-bat" type="number" min="0" max="100" value="85" />
+              </div>
+              <div>
+                <label for="n-therm">Thermal</label>
+                <select id="n-therm">
+                  <option value="nominal">nominal</option>
+                  <option value="fair">fair</option>
+                  <option value="serious">serious</option>
+                  <option value="critical">critical</option>
+                </select>
+              </div>
+              <button class="btn btn-primary" type="submit">Register Node</button>
+            </form>
+          </div>
+
+          <div class="card" style="margin-bottom:20px;">
+            <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:16px; margin-bottom:12px;">
+              <div>
+                <h2>Android Worker Pairing (<span class="mono">android-worker/</span>)</h2>
+                <p class="muted" style="margin-bottom:0;">Connect a physical Android phone running <span class="mono">ComputeForegroundService.kt</span> + <span class="mono">TinyConvRunner.kt</span> / <span class="mono">OnnxMobileRunner.kt</span>.</p>
+              </div>
+              <button class="btn btn-sm" id="btn-android-handshake">Test Android Handshake</button>
+            </div>
+            <div class="form-grid" style="margin-bottom:0;">
+              <div>
+                <label>Coordinator Base URL (enter in Android app)</label>
+                <input id="android-coord-url" class="mono" readonly />
+              </div>
+              <div>
+                <label>USB Debugging Tunnel (local dev)</label>
+                <input class="mono" readonly value="adb reverse tcp:3000 tcp:3000" />
+              </div>
+            </div>
+            <div id="android-config-note" class="kpi-sub" style="margin-top:10px;">Loading worker config...</div>
+          </div>
+
+          <div class="card">
+            <h2>Signed Peer Registry &amp; Compute Nodes</h2>
+            <p class="muted">Peers verified via Ed25519 signed peer records (<span class="mono">POST /peers/record</span>).</p>
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Peer ID</th>
+                    <th>Node ID</th>
+                    <th>Addresses</th>
+                    <th>Capabilities</th>
+                    <th>Last Seen</th>
+                  </tr>
+                </thead>
+                <tbody id="peers-body"></tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+
+        <section id="tab-verification" class="section">
+          <div class="card" style="margin-bottom:20px;">
+            <h2>Quorum Tournament Summary</h2>
+            <p class="muted">Majority consensus across primary tasks, redundant replicas, and random spot-checks.</p>
+            <div id="quorum-detail" class="empty">Run a job to inspect per-frame tournament consensus.</div>
+          </div>
+
+          <div class="card">
+            <h2>Verification &amp; Fault Recovery Log</h2>
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Time</th>
+                    <th>Outcome</th>
+                    <th>Node</th>
+                    <th>Task</th>
+                    <th>Detail</th>
+                  </tr>
+                </thead>
+                <tbody id="verification-body"></tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+
+        <section id="tab-ledger" class="section">
+          <div class="card">
+            <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:16px; margin-bottom:12px;">
+              <div>
+                <h2>Internal Credit Ledger</h2>
+                <p class="muted" id="ledger-persist-meta">File-backed ledger tracking starter grants (<span class="mono">mint</span>), creator payments (<span class="mono">spend</span>), and verified payouts (<span class="mono">earn</span>).</p>
+              </div>
+              <div style="display:flex; gap:8px; flex-shrink:0;">
+                <a class="btn btn-sm" href="/ledger/export" style="text-decoration:none;">Export Snapshot</a>
+                <label class="btn btn-sm" style="margin:0; cursor:pointer;">
+                  Restore Snapshot
+                  <input id="ledger-import-file" type="file" accept="application/json" style="display:none;" />
+                </label>
+              </div>
+            </div>
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Tx ID</th>
+                    <th>Type</th>
+                    <th>Account</th>
+                    <th>Job</th>
+                    <th class="num">Amount</th>
+                    <th>Description</th>
+                    <th>Timestamp</th>
+                  </tr>
+                </thead>
+                <tbody id="ledger-body"></tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+      </main>
+    </div>
+  </div>
+  <script src="/app.js"></script>
+</body>
+</html>

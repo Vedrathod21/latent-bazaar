@@ -1,7 +1,8 @@
 import crypto from 'node:crypto';
+import path from 'node:path';
 import express, { Request, Response } from 'express';
 import { ChallengeType, generateSeed, shouldSpotCheck } from './challenge.js';
-import { PeerRecord, verifyRecord } from './identity.js';
+import { createSignedRecord, PeerRecord, verifyRecord } from './identity.js';
 import { defaultQuorumConfig, QuorumResult, runTournament } from './quorum.js';
 import {
   DEFAULT_REDUNDANCY,
@@ -10,6 +11,7 @@ import {
   LEASE_CLEANUP_INTERVAL_MS,
   NodeRecord,
   SPOT_CHECK_RATE,
+  STARTER_CREATOR_CREDITS,
   Store,
   TaskRecord,
 } from './store.js';
@@ -32,7 +34,20 @@ const store = new Store();
 const streamHub = new StreamHub();
 
 const leaseTimer = setInterval(() => {
-  store.expireLeases();
+  const reclaimed = store.expireLeases(false);
+  for (const taskId of reclaimed) {
+    const t = store.tasks.get(taskId);
+    store.verificationEvents.push({
+      event_id: `ev-${shortId()}`,
+      timestamp: new Date().toISOString(),
+      task_id: taskId,
+      job_id: t?.job_id ?? '-',
+      node_id: 'lease-cleaner',
+      outcome: 'task_reassigned',
+      detail: `Lease expired; task ${taskId} returned to pending queue`,
+    });
+    store.persist();
+  }
 }, LEASE_CLEANUP_INTERVAL_MS);
 leaseTimer.unref();
 
@@ -40,6 +55,7 @@ void streamHub.listen('127.0.0.1', 0);
 
 const app = express();
 app.use(express.json({ limit: '16mb' }));
+app.use(express.static(path.resolve(process.cwd(), 'public')));
 
 function sha256Hex(buf: Buffer): string {
   return crypto.createHash('sha256').update(buf).digest('hex');
@@ -53,77 +69,6 @@ function paramStr(v: string | string[] | undefined): string {
   return Array.isArray(v) ? (v[0] ?? '') : (v ?? '');
 }
 
-// Root landing console for AI Studio browser preview
-app.get('/', (_req: Request, res: Response) => {
-  res.type('html').send(`<!doctype html>
-<html lang="en">
-<head>
-  <meta charset="utf-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>Latent Bazaar Coordinator v0.4.0</title>
-  <style>
-    body { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; margin: 2rem auto; max-width: 900px; padding: 0 1rem; background: #0d1117; color: #e6edf3; line-height: 1.5; }
-    h1, h2 { color: #58a6ff; margin-bottom: 0.4rem; }
-    .meta { color: #8b949e; margin-bottom: 1.5rem; }
-    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 0.75rem; margin: 1rem 0; }
-    .card { background: #161b22; border: 1px solid #30363d; border-radius: 6px; padding: 0.9rem; }
-    .val { font-size: 1.4rem; font-weight: bold; color: #3fb950; }
-    button { background: #238636; color: #fff; border: 0; border-radius: 6px; padding: 0.55rem 0.9rem; cursor: pointer; font-family: inherit; margin-right: 0.5rem; }
-    button:hover { background: #2ea043; }
-    pre { background: #161b22; border: 1px solid #30363d; border-radius: 6px; padding: 1rem; overflow: auto; max-height: 360px; font-size: 0.85rem; }
-    a { color: #58a6ff; }
-  </style>
-</head>
-<body>
-  <h1>LATENT BAZAAR COORDINATOR v0.4.0</h1>
-  <div class="meta">Cloud Dynasty · PoC Quorum · Signed Peers · Stream Transfer · TinyConv Workload</div>
-  <div class="grid">
-    <div class="card"><div>Nodes</div><div class="val" id="n-count">0</div></div>
-    <div class="card"><div>Jobs</div><div class="val" id="j-count">0</div></div>
-    <div class="card"><div>Peers</div><div class="val" id="p-count">0</div></div>
-    <div class="card"><div>Ledger Txs</div><div class="val" id="t-count">0</div></div>
-  </div>
-  <div>
-    <button onclick="runSmoke()">Run 5-Phone PoC Simulation</button>
-    <button onclick="refresh()">Refresh State</button>
-  </div>
-  <h2>Endpoints</h2>
-  <p>
-    <a href="/health">/health</a> ·
-    <a href="/nodes">/nodes</a> ·
-    <a href="/jobs">/jobs</a> ·
-    <a href="/peers">/peers</a> ·
-    <a href="/ledger">/ledger</a> ·
-    <a href="/stream/info">/stream/info</a>
-  </p>
-  <h2>Live Output</h2>
-  <pre id="out">Loading coordinator state...</pre>
-  <script>
-    async function refresh() {
-      const [h, n, j, p, l] = await Promise.all([
-        fetch('/health').then(r => r.json()),
-        fetch('/nodes').then(r => r.json()),
-        fetch('/jobs').then(r => r.json()),
-        fetch('/peers').then(r => r.json()),
-        fetch('/ledger').then(r => r.json()),
-      ]);
-      document.getElementById('n-count').textContent = n.count;
-      document.getElementById('j-count').textContent = j.count;
-      document.getElementById('p-count').textContent = p.count;
-      document.getElementById('t-count').textContent = l.count;
-      document.getElementById('out').textContent = JSON.stringify({ health: h, nodes: n.nodes, jobs: j.jobs, ledger_count: l.count }, null, 2);
-    }
-    async function runSmoke() {
-      const res = await fetch('/sim/smoke', { method: 'POST' }).then(r => r.json());
-      document.getElementById('out').textContent = JSON.stringify(res, null, 2);
-      refresh();
-    }
-    refresh();
-  </script>
-</body>
-</html>`);
-});
-
 app.get('/health', (_req: Request, res: Response) => {
   res.json({
     status: 'ok',
@@ -131,7 +76,8 @@ app.get('/health', (_req: Request, res: Response) => {
     version: '0.4.0',
     brand: 'Cloud Dynasty',
     features: [
-      'persistent_ledger',
+      'in_memory_ledger',
+      'creator_credit_spend',
       'task_leases',
       'battery_thermal',
       'stronger_poc',
@@ -145,11 +91,15 @@ app.get('/health', (_req: Request, res: Response) => {
       'stream_transfer',
       'majority_quorum',
       'challenge_tournaments',
-      'onnx_workload',
+      'fault_reassignment',
     ],
     lease_seconds: store.leaseSeconds,
     poc_modes: ['seeded', 'redundant', 'hybrid'],
-    workloads: ['seeded_hash', 'tiny_conv'],
+    workloads: ['seeded_hash', 'tiny_conv', 'onnx_mobile'],
+    persistence: {
+      mode: 'atomic_json_file',
+      saved_at: store.lastSavedAt,
+    },
     timestamp: new Date().toISOString(),
   });
 });
@@ -178,11 +128,13 @@ app.post('/nodes/register', (req: Request, res: Response) => {
     node.thermal_state = thermalState;
     if (peerId) node.peer_id = peerId;
     if (capabilities.length > 0) node.capabilities = capabilities;
+    node.credits = store.getBalance(nodeId);
   } else {
+    store.ensureAccount(nodeId, 0);
     node = {
       node_id: nodeId,
       device,
-      credits: 0,
+      credits: store.getBalance(nodeId),
       status: 'online',
       last_seen: now,
       tasks_done: 0,
@@ -206,11 +158,15 @@ app.post('/nodes/register', (req: Request, res: Response) => {
     });
   }
 
+  store.persist();
   res.json({ message: 'node registered', node });
 });
 
 app.get('/nodes', (_req: Request, res: Response) => {
-  const nodes = Array.from(store.nodes.values());
+  const nodes = Array.from(store.nodes.values()).map((n) => ({
+    ...n,
+    credits: store.getBalance(n.node_id),
+  }));
   res.json({ count: nodes.length, nodes });
 });
 
@@ -220,7 +176,47 @@ app.get('/nodes/:nodeId', (req: Request, res: Response) => {
     res.status(404).json({ error: 'node not found' });
     return;
   }
-  res.json(node);
+  res.json({ ...node, credits: store.getBalance(node.node_id) });
+});
+
+app.post('/nodes/:nodeId/offline', (req: Request, res: Response) => {
+  const nodeId = paramStr(req.params.nodeId);
+  const node = store.nodes.get(nodeId);
+  if (!node) {
+    res.status(404).json({ error: 'node not found' });
+    return;
+  }
+  const reclaimed = store.reclaimNodeTasks(nodeId);
+  for (const taskId of reclaimed) {
+    const t = store.tasks.get(taskId);
+    store.verificationEvents.push({
+      event_id: `ev-${shortId()}`,
+      timestamp: new Date().toISOString(),
+      task_id: taskId,
+      job_id: t?.job_id ?? '-',
+      node_id: nodeId,
+      outcome: 'task_reassigned',
+      detail: `Node ${nodeId} went offline; reassigned ${taskId} back to pending`,
+    });
+  }
+  store.persist();
+  res.json({ message: 'node marked offline', node_id: nodeId, reclaimed_tasks: reclaimed });
+});
+
+app.get('/accounts', (_req: Request, res: Response) => {
+  store.ensureAccount('creator-01', STARTER_CREATOR_CREDITS, `tx-${shortId()}`);
+  const accounts = Array.from(store.accounts.entries()).map(([id, balance]) => ({
+    account_id: id,
+    balance: Number(balance.toFixed(4)),
+    is_node: store.nodes.has(id),
+  }));
+  res.json({ count: accounts.length, accounts });
+});
+
+app.get('/accounts/:accountId', (req: Request, res: Response) => {
+  const id = paramStr(req.params.accountId);
+  const balance = store.getBalance(id);
+  res.json({ account_id: id, balance: Number(balance.toFixed(4)), is_node: store.nodes.has(id) });
 });
 
 app.post('/jobs', (req: Request, res: Response) => {
@@ -237,14 +233,40 @@ app.post('/jobs', (req: Request, res: Response) => {
   const workload: string = body.workload || AIWorkloadType.TinyConv;
   const pocMode: string = body.poc_mode || 'hybrid';
 
+  if (!store.nodes.has(creatorId)) {
+    store.ensureAccount(creatorId, STARTER_CREATOR_CREDITS, `tx-${shortId()}`);
+  }
+  const balanceBefore = store.getBalance(creatorId);
+  if (!store.debitAccount(creatorId, credits)) {
+    res.status(402).json({
+      error: `insufficient credits for ${creatorId}: need ${credits}, have ${balanceBefore.toFixed(2)}`,
+      creator_id: creatorId,
+      required: credits,
+      available: balanceBefore,
+    });
+    return;
+  }
+
   const jobId = `job-${shortId()}`;
+  const nowIso = new Date().toISOString();
+  store.transactions.push({
+    tx_id: `tx-${shortId()}`,
+    node_id: creatorId,
+    job_id: jobId,
+    task_id: '-',
+    amount: -credits,
+    type: 'spend',
+    timestamp: nowIso,
+    description: `Submitted ${jobId} (${frames.length} frames, ${workload}, ${pocMode})`,
+  });
+
   const job: JobRecord = {
     job_id: jobId,
     type,
     status: 'running',
     workload,
     tasks: new Map<string, TaskRecord>(),
-    created_at: new Date().toISOString(),
+    created_at: nowIso,
     creator_id: creatorId,
     total_credits: credits,
     awarded_credits: 0,
@@ -314,9 +336,12 @@ app.post('/jobs', (req: Request, res: Response) => {
   });
 
   store.jobs.set(jobId, job);
+  store.persist();
   res.status(201).json({
     message: 'job created',
     job_id: jobId,
+    creator_id: creatorId,
+    creator_balance: store.getBalance(creatorId),
     tasks: job.tasks.size,
     credits,
     workload,
@@ -327,6 +352,7 @@ app.post('/jobs', (req: Request, res: Response) => {
 app.get('/jobs', (_req: Request, res: Response) => {
   const jobs = Array.from(store.jobs.values()).map((j) => ({
     job_id: j.job_id,
+    creator_id: j.creator_id,
     type: j.type,
     status: j.status,
     workload: j.workload,
@@ -335,6 +361,7 @@ app.get('/jobs', (_req: Request, res: Response) => {
     total_credits: j.total_credits,
     awarded_credits: j.awarded_credits,
     created_at: j.created_at,
+    completed_at: j.completed_at,
   }));
   res.json({ count: jobs.length, jobs });
 });
@@ -357,6 +384,7 @@ app.get('/jobs/:jobId', (req: Request, res: Response) => {
       credits: t.credits,
       is_challenge: t.is_challenge,
       challenge_type: t.challenge_type,
+      parent_task_id: t.parent_task_id,
       poc_verified: t.poc_verified,
       workload: t.workload,
       lease_expires_at: t.lease_expires_at,
@@ -365,6 +393,7 @@ app.get('/jobs/:jobId', (req: Request, res: Response) => {
   }
   res.json({
     job_id: job.job_id,
+    creator_id: job.creator_id,
     type: job.type,
     status: job.status,
     workload: job.workload,
@@ -483,11 +512,32 @@ app.post('/tasks/claim', (req: Request, res: Response) => {
   const claimed = pick(false) ?? pick(true);
   if (!claimed) {
     node.status = 'online';
+    store.persist();
     res.json({ message: 'no pending tasks', task: null });
     return;
   }
 
+  store.persist();
   res.json({ message: 'task claimed', task: claimed });
+});
+
+app.post('/tasks/reclaim', (req: Request, res: Response) => {
+  const forceAll = Boolean(req.body?.force);
+  const reclaimed = store.expireLeases(forceAll);
+  for (const taskId of reclaimed) {
+    const t = store.tasks.get(taskId);
+    store.verificationEvents.push({
+      event_id: `ev-${shortId()}`,
+      timestamp: new Date().toISOString(),
+      task_id: taskId,
+      job_id: t?.job_id ?? '-',
+      node_id: 'scheduler',
+      outcome: 'task_reassigned',
+      detail: `Reclaimed ${taskId} into pending pool`,
+    });
+  }
+  store.persist();
+  res.json({ reclaimed_count: reclaimed.length, reclaimed_tasks: reclaimed });
 });
 
 app.post('/tasks/:taskId/complete', (req: Request, res: Response) => {
@@ -527,6 +577,8 @@ app.post('/tasks/:taskId/complete', (req: Request, res: Response) => {
     return;
   }
 
+  const node = store.nodes.get(nodeId)!;
+  const nowIso = new Date().toISOString();
   let pocOK = true;
   if (task.seed && resultHash && task.image_base64) {
     const imgBytes = Buffer.from(task.image_base64, 'base64');
@@ -537,14 +589,31 @@ app.post('/tasks/:taskId/complete', (req: Request, res: Response) => {
         : combineSeededTiny(imgBytes, seedBytes);
     if (expected !== resultHash) {
       pocOK = false;
+      node.reputation = Math.max(0, Number((node.reputation - 0.2).toFixed(2)));
+      node.status = 'online';
+      task.status = 'pending';
+      task.assigned_to = undefined;
+      task.claimed_at = undefined;
+      task.lease_expires_at = undefined;
+      store.verificationEvents.push({
+        event_id: `ev-${shortId()}`,
+        timestamp: nowIso,
+        task_id: taskId,
+        job_id: task.job_id,
+        node_id: nodeId,
+        outcome: 'poc_reject',
+        detail: `Rejected invalid result_hash from ${nodeId}; reputation penalized to ${node.reputation.toFixed(2)} and task re-queued`,
+      });
+      store.persist();
       res.status(400).json({
         error: 'proof-of-compute result_hash mismatch — seeded workload verification failed',
+        reputation: node.reputation,
+        requeued: true,
       });
       return;
     }
   }
 
-  const nowIso = new Date().toISOString();
   task.status = 'completed';
   task.output_base64 = outputBase64;
   task.output_sha256 = outputSha256;
@@ -553,7 +622,6 @@ app.post('/tasks/:taskId/complete', (req: Request, res: Response) => {
   task.lease_expires_at = undefined;
   task.poc_verified = pocOK;
 
-  const node = store.nodes.get(nodeId)!;
   if (typeof body.battery_pct === 'number') node.battery_pct = body.battery_pct;
   if (typeof body.thermal_state === 'string' && body.thermal_state !== '') {
     node.thermal_state = body.thermal_state;
@@ -565,7 +633,7 @@ app.post('/tasks/:taskId/complete', (req: Request, res: Response) => {
   const job = store.jobs.get(task.job_id)!;
 
   if (!task.is_challenge) {
-    node.credits += task.credits;
+    store.creditAccount(nodeId, task.credits);
     node.tasks_done += 1;
     earned = task.credits;
     store.transactions.push({
@@ -579,6 +647,15 @@ app.post('/tasks/:taskId/complete', (req: Request, res: Response) => {
       description: `Completed ${taskId} (PoC verified)`,
     });
     job.awarded_credits += task.credits;
+    store.verificationEvents.push({
+      event_id: `ev-${shortId()}`,
+      timestamp: nowIso,
+      task_id: taskId,
+      job_id: task.job_id,
+      node_id: nodeId,
+      outcome: 'poc_pass',
+      detail: `${nodeId} passed seeded ${task.workload} PoC; awarded +${task.credits} credits`,
+    });
   } else if (task.parent_task_id) {
     const parent = store.tasks.get(task.parent_task_id);
     if (parent && parent.status === 'completed') {
@@ -588,9 +665,27 @@ app.post('/tasks/:taskId/complete', (req: Request, res: Response) => {
       }
       task.poc_verified = match;
       if (match) {
-        node.reputation += 0.05;
+        node.reputation = Number((node.reputation + 0.05).toFixed(2));
+        store.verificationEvents.push({
+          event_id: `ev-${shortId()}`,
+          timestamp: nowIso,
+          task_id: taskId,
+          job_id: task.job_id,
+          node_id: nodeId,
+          outcome: 'challenge_match',
+          detail: `${nodeId} challenge replica matched ${task.parent_task_id} (+0.05 rep)`,
+        });
       } else {
-        node.reputation = Math.max(0, node.reputation - 0.15);
+        node.reputation = Math.max(0, Number((node.reputation - 0.15).toFixed(2)));
+        store.verificationEvents.push({
+          event_id: `ev-${shortId()}`,
+          timestamp: nowIso,
+          task_id: taskId,
+          job_id: task.job_id,
+          node_id: nodeId,
+          outcome: 'challenge_mismatch',
+          detail: `${nodeId} challenge replica mismatched ${task.parent_task_id} (-0.15 rep)`,
+        });
       }
     }
   }
@@ -607,11 +702,12 @@ app.post('/tasks/:taskId/complete', (req: Request, res: Response) => {
     job.completed_at = nowIso;
   }
 
+  store.persist();
   res.json({
     message: 'task completed',
     task_id: taskId,
     credits_earned: earned,
-    node_balance: node.credits,
+    node_balance: store.getBalance(nodeId),
     job_status: job.status,
     poc_verified: pocOK,
     is_challenge: task.is_challenge,
@@ -623,7 +719,71 @@ app.get('/ledger', (_req: Request, res: Response) => {
   res.json({
     transactions: store.transactions,
     count: store.transactions.length,
-    persistent: false,
+    persistent: true,
+    storage_mode: 'atomic_json_file',
+    saved_at: store.lastSavedAt,
+  });
+});
+
+app.get('/ledger/export', (_req: Request, res: Response) => {
+  res.setHeader('Content-Disposition', 'attachment; filename="latent-bazaar-snapshot.json"');
+  res.json(store.exportSnapshot());
+});
+
+app.post('/ledger/import', (req: Request, res: Response) => {
+  const snap = req.body;
+  if (!snap || typeof snap !== 'object' || !Array.isArray(snap.transactions)) {
+    res.status(400).json({ error: 'invalid snapshot payload' });
+    return;
+  }
+  store.importSnapshot(snap);
+  store.persist();
+  res.json({
+    message: 'snapshot imported',
+    nodes: store.nodes.size,
+    jobs: store.jobs.size,
+    transactions: store.transactions.length,
+  });
+});
+
+app.get('/worker/config', (req: Request, res: Response) => {
+  const proto = req.headers['x-forwarded-proto'] || req.protocol || 'http';
+  const host = req.headers['x-forwarded-host'] || req.get('host') || `127.0.0.1:${PORT}`;
+  res.json({
+    service: 'Latent Bazaar Coordinator',
+    version: '0.4.0',
+    coordinator_url: `${proto}://${host}`,
+    lease_seconds: store.leaseSeconds,
+    safety_thresholds: {
+      min_battery_pct: 15,
+      blocked_thermal_states: ['serious', 'critical'],
+    },
+    supported_workloads: ['tiny_conv', 'seeded_hash', 'onnx_mobile'],
+    android_project_dir: 'android-worker/',
+    endpoints: {
+      register: '/nodes/register',
+      signed_peer: '/peers/record',
+      claim: '/tasks/claim',
+      complete: '/tasks/:taskId/complete',
+    },
+  });
+});
+
+app.get('/verification', (_req: Request, res: Response) => {
+  const counts = {
+    poc_pass: 0,
+    poc_reject: 0,
+    challenge_match: 0,
+    challenge_mismatch: 0,
+    task_reassigned: 0,
+  };
+  for (const ev of store.verificationEvents) {
+    counts[ev.outcome] += 1;
+  }
+  res.json({
+    counts,
+    count: store.verificationEvents.length,
+    events: store.verificationEvents.slice().reverse(),
   });
 });
 
@@ -643,6 +803,7 @@ app.post('/peers', (req: Request, res: Response) => {
     return;
   }
   const peer = store.peers.upsert(body);
+  store.persist();
   res.json({ message: 'peer upserted', peer });
 });
 
@@ -662,6 +823,7 @@ app.post('/peers/record', (req: Request, res: Response) => {
     protocols: [PROTOCOL_TRANSFER, PROTOCOL_COMPUTE],
     capabilities: rec.capabilities,
   });
+  store.persist();
   res.json({
     message: 'signed peer record accepted',
     peer_id: rec.peer_id,
@@ -732,20 +894,49 @@ app.get('/stream/get', async (req: Request, res: Response) => {
   });
 });
 
-// Built-in 5-phone simulation endpoint mirroring simulator/five_phone_sim.py
-app.post('/sim/smoke', async (_req: Request, res: Response) => {
-  const baseUrl = `http://127.0.0.1:${PORT}`;
-  const nodes = ['phone-01', 'phone-02', 'phone-03', 'phone-04', 'phone-05'];
+app.post('/sim/reset', (_req: Request, res: Response) => {
+  store.resetAll();
+  store.ensureAccount('creator-01', STARTER_CREATOR_CREDITS, `tx-${shortId()}`);
+  res.json({ message: 'coordinator state reset', starter_creator: 'creator-01', balance: STARTER_CREATOR_CREDITS });
+});
 
+// Interactive 5-phone simulation endpoint supporting creator spend, workloads, and fault injection
+app.post('/sim/run', async (req: Request, res: Response) => {
+  const baseUrl = `http://127.0.0.1:${PORT}`;
+  const body = req.body ?? {};
+  const creatorId: string = body.creator_id || 'creator-01';
+  const frameCount: number = Math.min(10, Math.max(1, Number(body.frame_count) || 5));
+  const credits: number = Number(body.credits) > 0 ? Number(body.credits) : frameCount * 2.0;
+  const workload: string = body.workload === 'seeded_hash' ? 'seeded_hash' : 'tiny_conv';
+  const pocMode: string = ['seeded', 'redundant', 'hybrid'].includes(body.poc_mode)
+    ? body.poc_mode
+    : 'hybrid';
+  const injectFault: 'none' | 'invalid_hash' | 'node_offline' =
+    body.inject_fault === 'invalid_hash' || body.inject_fault === 'node_offline'
+      ? body.inject_fault
+      : 'none';
+
+  const nodes = ['phone-01', 'phone-02', 'phone-03', 'phone-04', 'phone-05'];
   for (let i = 0; i < nodes.length; i++) {
     const nodeId = nodes[i];
+    const signed = createSignedRecord(
+      `peer-${nodeId}`,
+      nodeId,
+      [`/ip4/10.0.0.${i + 1}/tcp/4001`],
+      ['cpu', 'tiny_conv', 'seeded_hash'],
+    );
+    await fetch(`${baseUrl}/peers/record`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(signed),
+    });
     await fetch(`${baseUrl}/nodes/register`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         node_id: nodeId,
-        device: 'Android-Sim',
-        battery_pct: 88,
+        device: `Android-Phone-0${i + 1}`,
+        battery_pct: 92 - i * 4,
         thermal_state: 'nominal',
         peer_id: `peer-${nodeId}`,
         capabilities: ['cpu', 'tiny_conv', 'seeded_hash'],
@@ -754,56 +945,78 @@ app.post('/sim/smoke', async (_req: Request, res: Response) => {
     });
   }
 
-  const colors = [
-    [200, 60, 60],
-    [60, 200, 60],
-    [60, 60, 200],
-    [200, 200, 60],
-    [200, 60, 200],
+  const palette = [
+    [214, 72, 64],
+    [52, 168, 83],
+    [59, 130, 246],
+    [234, 179, 8],
+    [168, 85, 247],
   ];
-  const frames = colors.map((c, idx) => {
+  const frames = Array.from({ length: frameCount }, (_, idx) => {
+    const c = palette[idx % palette.length];
     const buf = Buffer.alloc(192);
     for (let j = 0; j < 64; j++) {
-      buf[j * 3] = c[0];
-      buf[j * 3 + 1] = c[1];
+      buf[j * 3] = (c[0] + idx * 7) % 256;
+      buf[j * 3 + 1] = (c[1] + j) % 256;
       buf[j * 3 + 2] = c[2];
     }
-    return { name: `f000${idx + 1}.png`, image_base64: buf.toString('base64') };
+    return { name: `scene_f${String(idx + 1).padStart(4, '0')}.png`, image_base64: buf.toString('base64') };
   });
 
-  const jobRes = await fetch(`${baseUrl}/jobs`, {
+  const jobResp = await fetch(`${baseUrl}/jobs`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
       type: 'image',
       frames,
-      credits: 10.0,
-      workload: 'tiny_conv',
-      poc_mode: 'hybrid',
-      creator_id: 'creator-v4',
+      credits,
+      workload,
+      poc_mode: pocMode,
+      creator_id: creatorId,
     }),
-  }).then((r) => r.json() as Promise<{ job_id: string; tasks: number }>);
+  });
+  const jobJson = (await jobResp.json()) as { job_id?: string; tasks?: number; error?: string };
+  if (!jobResp.ok || !jobJson.job_id) {
+    res.status(jobResp.status).json(jobJson);
+    return;
+  }
 
+  let injectedInvalidOnce = injectFault === 'invalid_hash';
+  let injectedOfflineOnce = injectFault === 'node_offline';
   const workerLogs: unknown[] = [];
+
   await Promise.all(
     nodes.map(async (nodeId) => {
       let idle = 0;
       while (idle < 5) {
+        const currentNode = store.nodes.get(nodeId);
+        if (currentNode?.status === 'offline') {
+          break;
+        }
         const claim = await fetch(`${baseUrl}/tasks/claim`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
             node_id: nodeId,
-            battery_pct: 80,
+            battery_pct: currentNode?.battery_pct ?? 82,
             thermal_state: 'nominal',
           }),
         }).then((r) => r.json() as Promise<{ task: TaskRecord | null }>);
+
         if (!claim.task) {
           idle++;
           continue;
         }
         idle = 0;
         const t = claim.task;
+
+        if (injectedOfflineOnce && nodeId === 'phone-05') {
+          injectedOfflineOnce = false;
+          const off = await fetch(`${baseUrl}/nodes/${nodeId}/offline`, { method: 'POST' }).then((r) => r.json());
+          workerLogs.push({ node_id: nodeId, task_id: t.task_id, simulated_offline: off });
+          break;
+        }
+
         const raw = Buffer.from(t.image_base64 ?? '', 'base64');
         const out = Buffer.from(raw);
         if (out.length > 20) {
@@ -811,7 +1024,16 @@ app.post('/sim/smoke', async (_req: Request, res: Response) => {
           out[15] = (out[15] + 2) % 256;
         }
         const outSha = sha256Hex(out);
-        const resultHash = combineSeededTiny(raw, Buffer.from(t.seed ?? '', 'hex'));
+        let resultHash =
+          t.workload === 'seeded_hash'
+            ? runSeededHash(raw, Buffer.from(t.seed ?? '', 'hex'))
+            : combineSeededTiny(raw, Buffer.from(t.seed ?? '', 'hex'));
+
+        if (injectedInvalidOnce && nodeId === 'phone-03' && !t.is_challenge) {
+          injectedInvalidOnce = false;
+          resultHash = '0'.repeat(64);
+        }
+
         const done = await fetch(`${baseUrl}/tasks/${t.task_id}/complete`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
@@ -820,19 +1042,37 @@ app.post('/sim/smoke', async (_req: Request, res: Response) => {
             output_base64: out.toString('base64'),
             output_sha256: outSha,
             result_hash: resultHash,
-            battery_pct: 80,
+            battery_pct: currentNode?.battery_pct ?? 82,
             thermal_state: 'nominal',
           }),
         }).then((r) => r.json());
+
         workerLogs.push({ node_id: nodeId, task_id: t.task_id, result: done });
       }
     }),
   );
 
-  const quorum = await fetch(`${baseUrl}/quorum/${jobRes.job_id}`).then((r) => r.json());
-  res.json({ job: jobRes, quorum, completed_tasks: workerLogs.length });
+  const quorum = await fetch(`${baseUrl}/quorum/${jobJson.job_id}`).then((r) => r.json());
+  const jobDetail = await fetch(`${baseUrl}/jobs/${jobJson.job_id}`).then((r) => r.json());
+  res.json({
+    job: jobDetail,
+    quorum,
+    completed_events: workerLogs.length,
+    worker_logs: workerLogs,
+  });
+});
+
+app.post('/sim/smoke', async (req: Request, res: Response) => {
+  const forward = await fetch(`http://127.0.0.1:${PORT}/sim/run`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(req.body ?? {}),
+  });
+  const data = await forward.json();
+  res.status(forward.status).json(data);
 });
 
 app.listen(PORT, HOST, () => {
+  store.ensureAccount('creator-01', STARTER_CREATOR_CREDITS, `tx-${shortId()}`);
   console.log(`Latent Bazaar Coordinator v0.4.0 listening on http://${HOST}:${PORT}`);
 });

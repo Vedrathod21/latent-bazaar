@@ -1,0 +1,613 @@
+{
+  "version": "0.4.0",
+  "saved_at": "2026-12-17T13:07:43.339Z",
+  "nodes": [
+    {
+      "node_id": "phone-01",
+      "device": "Android-Phone-01",
+      "credits": 2,
+      "status": "online",
+      "last_seen": "2026-12-17T13:07:43.335Z",
+      "tasks_done": 1,
+      "registered_at": "2026-12-17T13:07:43.053Z",
+      "battery_pct": 92,
+      "thermal_state": "nominal",
+      "peer_id": "peer-phone-01",
+      "capabilities": [
+        "cpu",
+        "tiny_conv",
+        "seeded_hash"
+      ],
+      "reputation": 1.1
+    },
+    {
+      "node_id": "phone-02",
+      "device": "Android-Phone-02",
+      "credits": 2,
+      "status": "online",
+      "last_seen": "2026-12-17T13:07:43.333Z",
+      "tasks_done": 1,
+      "registered_at": "2026-12-17T13:07:43.073Z",
+      "battery_pct": 88,
+      "thermal_state": "nominal",
+      "peer_id": "peer-phone-02",
+      "capabilities": [
+        "cpu",
+        "tiny_conv",
+        "seeded_hash"
+      ],
+      "reputation": 1.05
+    },
+    {
+      "node_id": "phone-03",
+      "device": "Android-Phone-03",
+      "credits": 2,
+      "status": "online",
+      "last_seen": "2026-12-17T13:07:43.339Z",
+      "tasks_done": 1,
+      "registered_at": "2026-12-17T13:07:43.102Z",
+      "battery_pct": 84,
+      "thermal_state": "nominal",
+      "peer_id": "peer-phone-03",
+      "capabilities": [
+        "cpu",
+        "tiny_conv",
+        "seeded_hash"
+      ],
+      "reputation": 1.1
+    },
+    {
+      "node_id": "phone-04",
+      "device": "Android-Phone-04",
+      "credits": 2,
+      "status": "online",
+      "last_seen": "2026-12-17T13:07:43.318Z",
+      "tasks_done": 1,
+      "registered_at": "2026-12-17T13:07:43.120Z",
+      "battery_pct": 80,
+      "thermal_state": "nominal",
+      "peer_id": "peer-phone-04",
+      "capabilities": [
+        "cpu",
+        "tiny_conv",
+        "seeded_hash"
+      ],
+      "reputation": 1.05
+    },
+    {
+      "node_id": "phone-05",
+      "device": "Android-Phone-05",
+      "credits": 2,
+      "status": "online",
+      "last_seen": "2026-12-17T13:07:43.313Z",
+      "tasks_done": 1,
+      "registered_at": "2026-12-17T13:07:43.132Z",
+      "battery_pct": 76,
+      "thermal_state": "nominal",
+      "peer_id": "peer-phone-05",
+      "capabilities": [
+        "cpu",
+        "tiny_conv",
+        "seeded_hash"
+      ],
+      "reputation": 1
+    }
+  ],
+  "accounts": {
+    "creator-01": 10,
+    "phone-01": 2,
+    "phone-02": 2,
+    "phone-03": 2,
+    "phone-04": 2,
+    "phone-05": 2
+  },
+  "jobs": [
+    {
+      "job_id": "job-b944615a",
+      "type": "image",
+      "status": "completed",
+      "workload": "tiny_conv",
+      "task_ids": [
+        "job-b944615a-task-0001",
+        "job-b944615a-task-0001-r1",
+        "job-b944615a-task-0002",
+        "job-b944615a-task-0002-r1",
+        "job-b944615a-task-0003",
+        "job-b944615a-task-0003-r1",
+        "job-b944615a-task-0004",
+        "job-b944615a-task-0004-r1",
+        "job-b944615a-task-0005",
+        "job-b944615a-task-0005-r1",
+        "job-b944615a-task-0005-spot"
+      ],
+      "created_at": "2026-12-17T13:07:43.138Z",
+      "completed_at": "2026-12-17T13:07:43.281Z",
+      "creator_id": "creator-01",
+      "total_credits": 10,
+      "awarded_credits": 10,
+      "poc_mode": "hybrid"
+    }
+  ],
+  "tasks": [
+    {
+      "task_id": "job-b944615a-task-0001",
+      "job_id": "job-b944615a",
+      "frame_name": "scene_f0001.png",
+      "image_base64": "1khA1klA1kpA1ktA1kxA1k1A1k5A1k9A1lBA1lFA1lJA1lNA1lRA1lVA1lZA1ldA1lhA1llA1lpA1ltA1lxA1l1A1l5A1l9A1mBA1mFA1mJA1mNA1mRA1mVA1mZA1mdA1mhA1mlA1mpA1mtA1mxA1m1A1m5A1m9A1nBA1nFA1nJA1nNA1nRA1nVA1nZA1ndA1nhA1nlA1npA1ntA1nxA1n1A1n5A1n9A1oBA1oFA1oJA1oNA1oRA1oVA1oZA1odA",
+      "status": "completed",
+      "credits": 2,
+      "is_challenge": false,
+      "workload": "tiny_conv",
+      "seed": "de61f6f6b391694e4005799cfee82233",
+      "challenge_type": "seeded",
+      "assigned_to": "phone-01",
+      "claimed_at": "2026-12-17T13:07:43.156Z",
+      "output_base64": "1khA1klA1kpA1kxA1kxA2E1A1k5A1k9A1lBA1lFA1lJA1lNA1lRA1lVA1lZA1ldA1lhA1llA1lpA1ltA1lxA1l1A1l5A1l9A1mBA1mFA1mJA1mNA1mRA1mVA1mZA1mdA1mhA1mlA1mpA1mtA1mxA1m1A1m5A1m9A1nBA1nFA1nJA1nNA1nRA1nVA1nZA1ndA1nhA1nlA1npA1ntA1nxA1n1A1n5A1n9A1oBA1oFA1oJA1oNA1oRA1oVA1oZA1odA",
+      "output_sha256": "481965cf9c66ed012f3082d8ad2d6ab84cd73e4e4ad49913ed8832a319ed50ec",
+      "result_hash": "c75bfd0e9fafdc03dce64ac2745d208c14b3fbbb09601e487046f4972e118dc1",
+      "completed_at": "2026-12-17T13:07:43.185Z",
+      "poc_verified": true
+    },
+    {
+      "task_id": "job-b944615a-task-0001-r1",
+      "job_id": "job-b944615a",
+      "frame_name": "scene_f0001.png [R1]",
+      "image_base64": "1khA1klA1kpA1ktA1kxA1k1A1k5A1k9A1lBA1lFA1lJA1lNA1lRA1lVA1lZA1ldA1lhA1llA1lpA1ltA1lxA1l1A1l5A1l9A1mBA1mFA1mJA1mNA1mRA1mVA1mZA1mdA1mhA1mlA1mpA1mtA1mxA1m1A1m5A1m9A1nBA1nFA1nJA1nNA1nRA1nVA1nZA1ndA1nhA1nlA1npA1ntA1nxA1n1A1n5A1n9A1oBA1oFA1oJA1oNA1oRA1oVA1oZA1odA",
+      "status": "completed",
+      "credits": 0,
+      "is_challenge": true,
+      "challenge_type": "redundant",
+      "parent_task_id": "job-b944615a-task-0001",
+      "workload": "tiny_conv",
+      "seed": "de61f6f6b391694e4005799cfee82233",
+      "assigned_to": "phone-03",
+      "claimed_at": "2026-12-17T13:07:43.223Z",
+      "output_base64": "1khA1klA1kpA1kxA1kxA2E1A1k5A1k9A1lBA1lFA1lJA1lNA1lRA1lVA1lZA1ldA1lhA1llA1lpA1ltA1lxA1l1A1l5A1l9A1mBA1mFA1mJA1mNA1mRA1mVA1mZA1mdA1mhA1mlA1mpA1mtA1mxA1m1A1m5A1m9A1nBA1nFA1nJA1nNA1nRA1nVA1nZA1ndA1nhA1nlA1npA1ntA1nxA1n1A1n5A1n9A1oBA1oFA1oJA1oNA1oRA1oVA1oZA1odA",
+      "output_sha256": "481965cf9c66ed012f3082d8ad2d6ab84cd73e4e4ad49913ed8832a319ed50ec",
+      "result_hash": "c75bfd0e9fafdc03dce64ac2745d208c14b3fbbb09601e487046f4972e118dc1",
+      "completed_at": "2026-12-17T13:07:43.246Z",
+      "poc_verified": true
+    },
+    {
+      "task_id": "job-b944615a-task-0002",
+      "job_id": "job-b944615a",
+      "frame_name": "scene_f0002.png",
+      "image_base64": "O6hTO6lTO6pTO6tTO6xTO61TO65TO69TO7BTO7FTO7JTO7NTO7RTO7VTO7ZTO7dTO7hTO7lTO7pTO7tTO7xTO71TO75TO79TO8BTO8FTO8JTO8NTO8RTO8VTO8ZTO8dTO8hTO8lTO8pTO8tTO8xTO81TO85TO89TO9BTO9FTO9JTO9NTO9RTO9VTO9ZTO9dTO9hTO9lTO9pTO9tTO9xTO91TO95TO99TO+BTO+FTO+JTO+NTO+RTO+VTO+ZTO+dT",
+      "status": "completed",
+      "credits": 2,
+      "is_challenge": false,
+      "workload": "tiny_conv",
+      "seed": "c59d192cae9e64fc1c1cc3528ee23971",
+      "challenge_type": "seeded",
+      "assigned_to": "phone-03",
+      "claimed_at": "2026-12-17T13:07:43.166Z",
+      "output_base64": "O6hTO6lTO6pTO6xTO6xTPa1TO65TO69TO7BTO7FTO7JTO7NTO7RTO7VTO7ZTO7dTO7hTO7lTO7pTO7tTO7xTO71TO75TO79TO8BTO8FTO8JTO8NTO8RTO8VTO8ZTO8dTO8hTO8lTO8pTO8tTO8xTO81TO85TO89TO9BTO9FTO9JTO9NTO9RTO9VTO9ZTO9dTO9hTO9lTO9pTO9tTO9xTO91TO95TO99TO+BTO+FTO+JTO+NTO+RTO+VTO+ZTO+dT",
+      "output_sha256": "2b946450d4aea6b2a39e067b3d71c37cf09001bfb5c8ff46153dbbe10959ecec",
+      "result_hash": "4b6c0d17459c6ce49593ecc169bcfffca9cad1dd14103aaafce1aab7f90aab04",
+      "completed_at": "2026-12-17T13:07:43.202Z",
+      "poc_verified": true
+    },
+    {
+      "task_id": "job-b944615a-task-0002-r1",
+      "job_id": "job-b944615a",
+      "frame_name": "scene_f0002.png [R1]",
+      "image_base64": "O6hTO6lTO6pTO6tTO6xTO61TO65TO69TO7BTO7FTO7JTO7NTO7RTO7VTO7ZTO7dTO7hTO7lTO7pTO7tTO7xTO71TO75TO79TO8BTO8FTO8JTO8NTO8RTO8VTO8ZTO8dTO8hTO8lTO8pTO8tTO8xTO81TO85TO89TO9BTO9FTO9JTO9NTO9RTO9VTO9ZTO9dTO9hTO9lTO9pTO9tTO9xTO91TO95TO99TO+BTO+FTO+JTO+NTO+RTO+VTO+ZTO+dT",
+      "status": "completed",
+      "credits": 0,
+      "is_challenge": true,
+      "challenge_type": "redundant",
+      "parent_task_id": "job-b944615a-task-0002",
+      "workload": "tiny_conv",
+      "seed": "c59d192cae9e64fc1c1cc3528ee23971",
+      "assigned_to": "phone-01",
+      "claimed_at": "2026-12-17T13:07:43.218Z",
+      "output_base64": "O6hTO6lTO6pTO6xTO6xTPa1TO65TO69TO7BTO7FTO7JTO7NTO7RTO7VTO7ZTO7dTO7hTO7lTO7pTO7tTO7xTO71TO75TO79TO8BTO8FTO8JTO8NTO8RTO8VTO8ZTO8dTO8hTO8lTO8pTO8tTO8xTO81TO85TO89TO9BTO9FTO9JTO9NTO9RTO9VTO9ZTO9dTO9hTO9lTO9pTO9tTO9xTO91TO95TO99TO+BTO+FTO+JTO+NTO+RTO+VTO+ZTO+dT",
+      "output_sha256": "2b946450d4aea6b2a39e067b3d71c37cf09001bfb5c8ff46153dbbe10959ecec",
+      "result_hash": "4b6c0d17459c6ce49593ecc169bcfffca9cad1dd14103aaafce1aab7f90aab04",
+      "completed_at": "2026-12-17T13:07:43.236Z",
+      "poc_verified": true
+    },
+    {
+      "task_id": "job-b944615a-task-0003",
+      "job_id": "job-b944615a",
+      "frame_name": "scene_f0003.png",
+      "image_base64": "SYL2SYP2SYT2SYX2SYb2SYf2SYj2SYn2SYr2SYv2SYz2SY32SY72SY/2SZD2SZH2SZL2SZP2SZT2SZX2SZb2SZf2SZj2SZn2SZr2SZv2SZz2SZ32SZ72SZ/2SaD2SaH2SaL2SaP2SaT2SaX2Sab2Saf2Saj2San2Sar2Sav2Saz2Sa32Sa72Sa/2SbD2SbH2SbL2SbP2SbT2SbX2Sbb2Sbf2Sbj2Sbn2Sbr2Sbv2Sbz2Sb32Sb72Sb/2ScD2ScH2",
+      "status": "completed",
+      "credits": 2,
+      "is_challenge": false,
+      "workload": "tiny_conv",
+      "seed": "26093a32878816bb9aa9f8165d856257",
+      "challenge_type": "seeded",
+      "assigned_to": "phone-04",
+      "claimed_at": "2026-12-17T13:07:43.180Z",
+      "output_base64": "SYL2SYP2SYT2SYb2SYb2S4f2SYj2SYn2SYr2SYv2SYz2SY32SY72SY/2SZD2SZH2SZL2SZP2SZT2SZX2SZb2SZf2SZj2SZn2SZr2SZv2SZz2SZ32SZ72SZ/2SaD2SaH2SaL2SaP2SaT2SaX2Sab2Saf2Saj2San2Sar2Sav2Saz2Sa32Sa72Sa/2SbD2SbH2SbL2SbP2SbT2SbX2Sbb2Sbf2Sbj2Sbn2Sbr2Sbv2Sbz2Sb32Sb72Sb/2ScD2ScH2",
+      "output_sha256": "099274b86e4db4309029deeeb9512173c89e94cff1ed28b7469ab5cf39e00081",
+      "result_hash": "62c925f5cda62544b60894059ccb19a793b87d93476293a843a90e66535848aa",
+      "completed_at": "2026-12-17T13:07:43.209Z",
+      "poc_verified": true
+    },
+    {
+      "task_id": "job-b944615a-task-0003-r1",
+      "job_id": "job-b944615a",
+      "frame_name": "scene_f0003.png [R1]",
+      "image_base64": "SYL2SYP2SYT2SYX2SYb2SYf2SYj2SYn2SYr2SYv2SYz2SY32SY72SY/2SZD2SZH2SZL2SZP2SZT2SZX2SZb2SZf2SZj2SZn2SZr2SZv2SZz2SZ32SZ72SZ/2SaD2SaH2SaL2SaP2SaT2SaX2Sab2Saf2Saj2San2Sar2Sav2Saz2Sa32Sa72Sa/2SbD2SbH2SbL2SbP2SbT2SbX2Sbb2Sbf2Sbj2Sbn2Sbr2Sbv2Sbz2Sb32Sb72Sb/2ScD2ScH2",
+      "status": "completed",
+      "credits": 0,
+      "is_challenge": true,
+      "challenge_type": "redundant",
+      "parent_task_id": "job-b944615a-task-0003",
+      "workload": "tiny_conv",
+      "seed": "26093a32878816bb9aa9f8165d856257",
+      "assigned_to": "phone-02",
+      "claimed_at": "2026-12-17T13:07:43.251Z",
+      "output_base64": "SYL2SYP2SYT2SYb2SYb2S4f2SYj2SYn2SYr2SYv2SYz2SY32SY72SY/2SZD2SZH2SZL2SZP2SZT2SZX2SZb2SZf2SZj2SZn2SZr2SZv2SZz2SZ32SZ72SZ/2SaD2SaH2SaL2SaP2SaT2SaX2Sab2Saf2Saj2San2Sar2Sav2Saz2Sa32Sa72Sa/2SbD2SbH2SbL2SbP2SbT2SbX2Sbb2Sbf2Sbj2Sbn2Sbr2Sbv2Sbz2Sb32Sb72Sb/2ScD2ScH2",
+      "output_sha256": "099274b86e4db4309029deeeb9512173c89e94cff1ed28b7469ab5cf39e00081",
+      "result_hash": "62c925f5cda62544b60894059ccb19a793b87d93476293a843a90e66535848aa",
+      "completed_at": "2026-12-17T13:07:43.265Z",
+      "poc_verified": true
+    },
+    {
+      "task_id": "job-b944615a-task-0004",
+      "job_id": "job-b944615a",
+      "frame_name": "scene_f0004.png",
+      "image_base64": "/7MI/7QI/7UI/7YI/7cI/7gI/7kI/7oI/7sI/7wI/70I/74I/78I/8AI/8EI/8II/8MI/8QI/8UI/8YI/8cI/8gI/8kI/8oI/8sI/8wI/80I/84I/88I/9AI/9EI/9II/9MI/9QI/9UI/9YI/9cI/9gI/9kI/9oI/9sI/9wI/90I/94I/98I/+AI/+EI/+II/+MI/+QI/+UI/+YI/+cI/+gI/+kI/+oI/+sI/+wI/+0I/+4I/+8I//AI//EI//II",
+      "status": "completed",
+      "credits": 2,
+      "is_challenge": false,
+      "workload": "tiny_conv",
+      "seed": "d34eca6552b440fb08f1c44c6513c37e",
+      "challenge_type": "seeded",
+      "assigned_to": "phone-02",
+      "claimed_at": "2026-12-17T13:07:43.195Z",
+      "output_base64": "/7MI/7QI/7UI/7cI/7cIAbgI/7kI/7oI/7sI/7wI/70I/74I/78I/8AI/8EI/8II/8MI/8QI/8UI/8YI/8cI/8gI/8kI/8oI/8sI/8wI/80I/84I/88I/9AI/9EI/9II/9MI/9QI/9UI/9YI/9cI/9gI/9kI/9oI/9sI/9wI/90I/94I/98I/+AI/+EI/+II/+MI/+QI/+UI/+YI/+cI/+gI/+kI/+oI/+sI/+wI/+0I/+4I/+8I//AI//EI//II",
+      "output_sha256": "4b7cbe479bf39cb37694dac5742dad91f60ab943592d27f0a5db42e3cff28177",
+      "result_hash": "7d8be46f4e5df35b47effd56d44eda47780a155bb47a7824265c358c7dd8d48b",
+      "completed_at": "2026-12-17T13:07:43.226Z",
+      "poc_verified": true
+    },
+    {
+      "task_id": "job-b944615a-task-0004-r1",
+      "job_id": "job-b944615a",
+      "frame_name": "scene_f0004.png [R1]",
+      "image_base64": "/7MI/7QI/7UI/7YI/7cI/7gI/7kI/7oI/7sI/7wI/70I/74I/78I/8AI/8EI/8II/8MI/8QI/8UI/8YI/8cI/8gI/8kI/8oI/8sI/8wI/80I/84I/88I/9AI/9EI/9II/9MI/9QI/9UI/9YI/9cI/9gI/9kI/9oI/9sI/9wI/90I/94I/98I/+AI/+EI/+II/+MI/+QI/+UI/+YI/+cI/+gI/+kI/+oI/+sI/+wI/+0I/+4I/+8I//AI//EI//II",
+      "status": "completed",
+      "credits": 0,
+      "is_challenge": true,
+      "challenge_type": "redundant",
+      "parent_task_id": "job-b944615a-task-0004",
+      "workload": "tiny_conv",
+      "seed": "d34eca6552b440fb08f1c44c6513c37e",
+      "assigned_to": "phone-04",
+      "claimed_at": "2026-12-17T13:07:43.225Z",
+      "output_base64": "/7MI/7QI/7UI/7cI/7cIAbgI/7kI/7oI/7sI/7wI/70I/74I/78I/8AI/8EI/8II/8MI/8QI/8UI/8YI/8cI/8gI/8kI/8oI/8sI/8wI/80I/84I/88I/9AI/9EI/9II/9MI/9QI/9UI/9YI/9cI/9gI/9kI/9oI/9sI/9wI/90I/94I/98I/+AI/+EI/+II/+MI/+QI/+UI/+YI/+cI/+gI/+kI/+oI/+sI/+wI/+0I/+4I/+8I//AI//EI//II",
+      "output_sha256": "4b7cbe479bf39cb37694dac5742dad91f60ab943592d27f0a5db42e3cff28177",
+      "result_hash": "7d8be46f4e5df35b47effd56d44eda47780a155bb47a7824265c358c7dd8d48b",
+      "completed_at": "2026-12-17T13:07:43.249Z",
+      "poc_verified": true
+    },
+    {
+      "task_id": "job-b944615a-task-0005",
+      "job_id": "job-b944615a",
+      "frame_name": "scene_f0005.png",
+      "image_base64": "xFX3xFb3xFf3xFj3xFn3xFr3xFv3xFz3xF33xF73xF/3xGD3xGH3xGL3xGP3xGT3xGX3xGb3xGf3xGj3xGn3xGr3xGv3xGz3xG33xG73xG/3xHD3xHH3xHL3xHP3xHT3xHX3xHb3xHf3xHj3xHn3xHr3xHv3xHz3xH33xH73xH/3xID3xIH3xIL3xIP3xIT3xIX3xIb3xIf3xIj3xIn3xIr3xIv3xIz3xI33xI73xI/3xJD3xJH3xJL3xJP3xJT3",
+      "status": "completed",
+      "credits": 2,
+      "is_challenge": false,
+      "workload": "tiny_conv",
+      "seed": "4a462978baf963f6e74406f27a817cf6",
+      "challenge_type": "seeded",
+      "assigned_to": "phone-05",
+      "claimed_at": "2026-12-17T13:07:43.211Z",
+      "output_base64": "xFX3xFb3xFf3xFn3xFn3xlr3xFv3xFz3xF33xF73xF/3xGD3xGH3xGL3xGP3xGT3xGX3xGb3xGf3xGj3xGn3xGr3xGv3xGz3xG33xG73xG/3xHD3xHH3xHL3xHP3xHT3xHX3xHb3xHf3xHj3xHn3xHr3xHv3xHz3xH33xH73xH/3xID3xIH3xIL3xIP3xIT3xIX3xIb3xIf3xIj3xIn3xIr3xIv3xIz3xI33xI73xI/3xJD3xJH3xJL3xJP3xJT3",
+      "output_sha256": "873c31edeff3de2c815353e3a2562898eb41161e7eb34d5e9ab3eaa3dd6d9ce5",
+      "result_hash": "cb75905a37f2d10d47af9f8903261ffcc583e97c9f3f21f497c56d335d6c386d",
+      "completed_at": "2026-12-17T13:07:43.233Z",
+      "poc_verified": true
+    },
+    {
+      "task_id": "job-b944615a-task-0005-r1",
+      "job_id": "job-b944615a",
+      "frame_name": "scene_f0005.png [R1]",
+      "image_base64": "xFX3xFb3xFf3xFj3xFn3xFr3xFv3xFz3xF33xF73xF/3xGD3xGH3xGL3xGP3xGT3xGX3xGb3xGf3xGj3xGn3xGr3xGv3xGz3xG33xG73xG/3xHD3xHH3xHL3xHP3xHT3xHX3xHb3xHf3xHj3xHn3xHr3xHv3xHz3xH33xH73xH/3xID3xIH3xIL3xIP3xIT3xIX3xIb3xIf3xIj3xIn3xIr3xIv3xIz3xI33xI73xI/3xJD3xJH3xJL3xJP3xJT3",
+      "status": "completed",
+      "credits": 0,
+      "is_challenge": true,
+      "challenge_type": "redundant",
+      "parent_task_id": "job-b944615a-task-0005",
+      "workload": "tiny_conv",
+      "seed": "4a462978baf963f6e74406f27a817cf6",
+      "assigned_to": "phone-01",
+      "claimed_at": "2026-12-17T13:07:43.260Z",
+      "output_base64": "xFX3xFb3xFf3xFn3xFn3xlr3xFv3xFz3xF33xF73xF/3xGD3xGH3xGL3xGP3xGT3xGX3xGb3xGf3xGj3xGn3xGr3xGv3xGz3xG33xG73xG/3xHD3xHH3xHL3xHP3xHT3xHX3xHb3xHf3xHj3xHn3xHr3xHv3xHz3xH33xH73xH/3xID3xIH3xIL3xIP3xIT3xIX3xIb3xIf3xIj3xIn3xIr3xIv3xIz3xI33xI73xI/3xJD3xJH3xJL3xJP3xJT3",
+      "output_sha256": "873c31edeff3de2c815353e3a2562898eb41161e7eb34d5e9ab3eaa3dd6d9ce5",
+      "result_hash": "cb75905a37f2d10d47af9f8903261ffcc583e97c9f3f21f497c56d335d6c386d",
+      "completed_at": "2026-12-17T13:07:43.279Z",
+      "poc_verified": true
+    },
+    {
+      "task_id": "job-b944615a-task-0005-spot",
+      "job_id": "job-b944615a",
+      "frame_name": "scene_f0005.png [spot]",
+      "image_base64": "xFX3xFb3xFf3xFj3xFn3xFr3xFv3xFz3xF33xF73xF/3xGD3xGH3xGL3xGP3xGT3xGX3xGb3xGf3xGj3xGn3xGr3xGv3xGz3xG33xG73xG/3xHD3xHH3xHL3xHP3xHT3xHX3xHb3xHf3xHj3xHn3xHr3xHv3xHz3xH33xH73xH/3xID3xIH3xIL3xIP3xIT3xIX3xIb3xIf3xIj3xIn3xIr3xIv3xIz3xI33xI73xI/3xJD3xJH3xJL3xJP3xJT3",
+      "status": "completed",
+      "credits": 0,
+      "is_challenge": true,
+      "challenge_type": "spot_check",
+      "parent_task_id": "job-b944615a-task-0005",
+      "workload": "tiny_conv",
+      "seed": "4a462978baf963f6e74406f27a817cf6",
+      "assigned_to": "phone-03",
+      "claimed_at": "2026-12-17T13:07:43.262Z",
+      "output_base64": "xFX3xFb3xFf3xFn3xFn3xlr3xFv3xFz3xF33xF73xF/3xGD3xGH3xGL3xGP3xGT3xGX3xGb3xGf3xGj3xGn3xGr3xGv3xGz3xG33xG73xG/3xHD3xHH3xHL3xHP3xHT3xHX3xHb3xHf3xHj3xHn3xHr3xHv3xHz3xH33xH73xH/3xID3xIH3xIL3xIP3xIT3xIX3xIb3xIf3xIj3xIn3xIr3xIv3xIz3xI33xI73xI/3xJD3xJH3xJL3xJP3xJT3",
+      "output_sha256": "873c31edeff3de2c815353e3a2562898eb41161e7eb34d5e9ab3eaa3dd6d9ce5",
+      "result_hash": "cb75905a37f2d10d47af9f8903261ffcc583e97c9f3f21f497c56d335d6c386d",
+      "completed_at": "2026-12-17T13:07:43.281Z",
+      "poc_verified": true
+    }
+  ],
+  "transactions": [
+    {
+      "tx_id": "tx-a7fea73b",
+      "node_id": "creator-01",
+      "job_id": "-",
+      "task_id": "-",
+      "amount": 20,
+      "type": "mint",
+      "timestamp": "2026-12-17T13:07:42.834Z",
+      "description": "Starter creator grant for creator-01"
+    },
+    {
+      "tx_id": "tx-07b7dd0e",
+      "node_id": "creator-01",
+      "job_id": "job-b944615a",
+      "task_id": "-",
+      "amount": -10,
+      "type": "spend",
+      "timestamp": "2026-12-17T13:07:43.138Z",
+      "description": "Submitted job-b944615a (5 frames, tiny_conv, hybrid)"
+    },
+    {
+      "tx_id": "tx-ada9e412",
+      "node_id": "phone-01",
+      "job_id": "job-b944615a",
+      "task_id": "job-b944615a-task-0001",
+      "amount": 2,
+      "type": "earn",
+      "timestamp": "2026-12-17T13:07:43.185Z",
+      "description": "Completed job-b944615a-task-0001 (PoC verified)"
+    },
+    {
+      "tx_id": "tx-9cad137e",
+      "node_id": "phone-03",
+      "job_id": "job-b944615a",
+      "task_id": "job-b944615a-task-0002",
+      "amount": 2,
+      "type": "earn",
+      "timestamp": "2026-12-17T13:07:43.202Z",
+      "description": "Completed job-b944615a-task-0002 (PoC verified)"
+    },
+    {
+      "tx_id": "tx-a1610d1c",
+      "node_id": "phone-04",
+      "job_id": "job-b944615a",
+      "task_id": "job-b944615a-task-0003",
+      "amount": 2,
+      "type": "earn",
+      "timestamp": "2026-12-17T13:07:43.209Z",
+      "description": "Completed job-b944615a-task-0003 (PoC verified)"
+    },
+    {
+      "tx_id": "tx-f4b69b2c",
+      "node_id": "phone-02",
+      "job_id": "job-b944615a",
+      "task_id": "job-b944615a-task-0004",
+      "amount": 2,
+      "type": "earn",
+      "timestamp": "2026-12-17T13:07:43.226Z",
+      "description": "Completed job-b944615a-task-0004 (PoC verified)"
+    },
+    {
+      "tx_id": "tx-1a0368e4",
+      "node_id": "phone-05",
+      "job_id": "job-b944615a",
+      "task_id": "job-b944615a-task-0005",
+      "amount": 2,
+      "type": "earn",
+      "timestamp": "2026-12-17T13:07:43.233Z",
+      "description": "Completed job-b944615a-task-0005 (PoC verified)"
+    }
+  ],
+  "verification_events": [
+    {
+      "event_id": "ev-6067e57e",
+      "timestamp": "2026-12-17T13:07:43.185Z",
+      "task_id": "job-b944615a-task-0001",
+      "job_id": "job-b944615a",
+      "node_id": "phone-01",
+      "outcome": "poc_pass",
+      "detail": "phone-01 passed seeded tiny_conv PoC; awarded +2 credits"
+    },
+    {
+      "event_id": "ev-1db95402",
+      "timestamp": "2026-12-17T13:07:43.202Z",
+      "task_id": "job-b944615a-task-0002",
+      "job_id": "job-b944615a",
+      "node_id": "phone-03",
+      "outcome": "poc_pass",
+      "detail": "phone-03 passed seeded tiny_conv PoC; awarded +2 credits"
+    },
+    {
+      "event_id": "ev-0f7e9361",
+      "timestamp": "2026-12-17T13:07:43.209Z",
+      "task_id": "job-b944615a-task-0003",
+      "job_id": "job-b944615a",
+      "node_id": "phone-04",
+      "outcome": "poc_pass",
+      "detail": "phone-04 passed seeded tiny_conv PoC; awarded +2 credits"
+    },
+    {
+      "event_id": "ev-b0100cac",
+      "timestamp": "2026-12-17T13:07:43.226Z",
+      "task_id": "job-b944615a-task-0004",
+      "job_id": "job-b944615a",
+      "node_id": "phone-02",
+      "outcome": "poc_pass",
+      "detail": "phone-02 passed seeded tiny_conv PoC; awarded +2 credits"
+    },
+    {
+      "event_id": "ev-0c4268f2",
+      "timestamp": "2026-12-17T13:07:43.233Z",
+      "task_id": "job-b944615a-task-0005",
+      "job_id": "job-b944615a",
+      "node_id": "phone-05",
+      "outcome": "poc_pass",
+      "detail": "phone-05 passed seeded tiny_conv PoC; awarded +2 credits"
+    },
+    {
+      "event_id": "ev-24ee2101",
+      "timestamp": "2026-12-17T13:07:43.236Z",
+      "task_id": "job-b944615a-task-0002-r1",
+      "job_id": "job-b944615a",
+      "node_id": "phone-01",
+      "outcome": "challenge_match",
+      "detail": "phone-01 challenge replica matched job-b944615a-task-0002 (+0.05 rep)"
+    },
+    {
+      "event_id": "ev-8c4d6fda",
+      "timestamp": "2026-12-17T13:07:43.246Z",
+      "task_id": "job-b944615a-task-0001-r1",
+      "job_id": "job-b944615a",
+      "node_id": "phone-03",
+      "outcome": "challenge_match",
+      "detail": "phone-03 challenge replica matched job-b944615a-task-0001 (+0.05 rep)"
+    },
+    {
+      "event_id": "ev-5d6a2686",
+      "timestamp": "2026-12-17T13:07:43.249Z",
+      "task_id": "job-b944615a-task-0004-r1",
+      "job_id": "job-b944615a",
+      "node_id": "phone-04",
+      "outcome": "challenge_match",
+      "detail": "phone-04 challenge replica matched job-b944615a-task-0004 (+0.05 rep)"
+    },
+    {
+      "event_id": "ev-9acb30ea",
+      "timestamp": "2026-12-17T13:07:43.265Z",
+      "task_id": "job-b944615a-task-0003-r1",
+      "job_id": "job-b944615a",
+      "node_id": "phone-02",
+      "outcome": "challenge_match",
+      "detail": "phone-02 challenge replica matched job-b944615a-task-0003 (+0.05 rep)"
+    },
+    {
+      "event_id": "ev-4ddafea4",
+      "timestamp": "2026-12-17T13:07:43.279Z",
+      "task_id": "job-b944615a-task-0005-r1",
+      "job_id": "job-b944615a",
+      "node_id": "phone-01",
+      "outcome": "challenge_match",
+      "detail": "phone-01 challenge replica matched job-b944615a-task-0005 (+0.05 rep)"
+    },
+    {
+      "event_id": "ev-c3ebb85a",
+      "timestamp": "2026-12-17T13:07:43.281Z",
+      "task_id": "job-b944615a-task-0005-spot",
+      "job_id": "job-b944615a",
+      "node_id": "phone-03",
+      "outcome": "challenge_match",
+      "detail": "phone-03 challenge replica matched job-b944615a-task-0005 (+0.05 rep)"
+    }
+  ],
+  "peers": [
+    {
+      "peer_id": "peer-phone-01",
+      "node_id": "phone-01",
+      "addrs": [
+        "/ip4/10.0.0.1/tcp/4001"
+      ],
+      "protocols": [
+        "/latentbazaar/transfer/1.0.0",
+        "/latentbazaar/compute/1.0.0"
+      ],
+      "last_seen": "2026-12-17T13:07:43.054Z",
+      "capabilities": [
+        "cpu",
+        "tiny_conv",
+        "seeded_hash"
+      ],
+      "relay_only": false
+    },
+    {
+      "peer_id": "peer-phone-02",
+      "node_id": "phone-02",
+      "addrs": [
+        "/ip4/10.0.0.2/tcp/4001"
+      ],
+      "protocols": [
+        "/latentbazaar/transfer/1.0.0",
+        "/latentbazaar/compute/1.0.0"
+      ],
+      "last_seen": "2026-12-17T13:07:43.073Z",
+      "capabilities": [
+        "cpu",
+        "tiny_conv",
+        "seeded_hash"
+      ],
+      "relay_only": false
+    },
+    {
+      "peer_id": "peer-phone-03",
+      "node_id": "phone-03",
+      "addrs": [
+        "/ip4/10.0.0.3/tcp/4001"
+      ],
+      "protocols": [
+        "/latentbazaar/transfer/1.0.0",
+        "/latentbazaar/compute/1.0.0"
+      ],
+      "last_seen": "2026-12-17T13:07:43.102Z",
+      "capabilities": [
+        "cpu",
+        "tiny_conv",
+        "seeded_hash"
+      ],
+      "relay_only": false
+    },
+    {
+      "peer_id": "peer-phone-04",
+      "node_id": "phone-04",
+      "addrs": [
+        "/ip4/10.0.0.4/tcp/4001"
+      ],
+      "protocols": [
+        "/latentbazaar/transfer/1.0.0",
+        "/latentbazaar/compute/1.0.0"
+      ],
+      "last_seen": "2026-12-17T13:07:43.120Z",
+      "capabilities": [
+        "cpu",
+        "tiny_conv",
+        "seeded_hash"
+      ],
+      "relay_only": false
+    },
+    {
+      "peer_id": "peer-phone-05",
+      "node_id": "phone-05",
+      "addrs": [
+        "/ip4/10.0.0.5/tcp/4001"
+      ],
+      "protocols": [
+        "/latentbazaar/transfer/1.0.0",
+        "/latentbazaar/compute/1.0.0"
+      ],
+      "last_seen": "2026-12-17T13:07:43.132Z",
+      "capabilities": [
+        "cpu",
+        "tiny_conv",
+        "seeded_hash"
+      ],
+      "relay_only": false
+    }
+  ]
+}

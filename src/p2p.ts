@@ -44,4 +44,8 @@ export class PeerRegistry {
     }
     return removed;
   }
+
+  clear(): void {
+    this.peers.clear();
+  }
 }
