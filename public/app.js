@@ -8,6 +8,8 @@ const tabTitles = {
 
 let activeTab = 'overview';
 let lastJobId = null;
+let latestManifest = null;
+let currentStreamAddr = '';
 
 function showBanner(msg, kind = 'success') {
   const el = document.getElementById('banner');
@@ -156,7 +158,7 @@ async function refreshAll() {
   // Jobs table
   const jobsBody = document.getElementById('jobs-body');
   if (jobs.length === 0) {
-    jobsBody.innerHTML = '<tr><td colspan="8" class="empty">No jobs submitted yet.</td></tr>';
+    jobsBody.innerHTML = '<tr><td colspan="9" class="empty">No jobs submitted yet.</td></tr>';
   } else {
     jobsBody.innerHTML = jobs
       .slice()
@@ -164,19 +166,25 @@ async function refreshAll() {
       .map((j) => `
         <tr>
           <td class="mono">${escapeHtml(j.job_id)}</td>
+          <td class="mono">${escapeHtml(j.type)}</td>
           <td class="mono">${escapeHtml(j.creator_id)}</td>
           <td class="mono">${escapeHtml(j.workload)}</td>
-          <td class="mono">${escapeHtml(j.poc_mode)}</td>
           <td class="${statusClass(j.status)}">${escapeHtml(j.status)}</td>
           <td class="num mono">${j.task_count}</td>
           <td class="num mono">${Number(j.total_credits).toFixed(2)}</td>
           <td class="num mono">${Number(j.awarded_credits).toFixed(2)}</td>
+          <td><button class="btn btn-sm" onclick="inspectJobOutput('${escapeHtml(j.job_id)}')">Inspect</button></td>
         </tr>
       `)
       .join('');
   }
 
-  // Peers table
+  // Peers table & stream hub metadata
+  currentStreamAddr = peersRes.stream_hub_addr || '';
+  const streamMetaEl = document.getElementById('p2p-stream-meta');
+  if (streamMetaEl) {
+    streamMetaEl.textContent = `Ed25519 peer records & /peers/discover · Stream Hub: ${currentStreamAddr || 'starting...'} (/latentbazaar/transfer/1.0.0) · ${peers.length} peer(s)`;
+  }
   const peersBody = document.getElementById('peers-body');
   if (peers.length === 0) {
     peersBody.innerHTML = '<tr><td colspan="5" class="empty">No P2P peers registered yet.</td></tr>';
@@ -267,6 +275,14 @@ async function refreshAll() {
       lastJobId = null;
     }
   } else {
+    latestManifest = null;
+    const verifyBtn = document.getElementById('btn-verify-manifest');
+    if (verifyBtn) verifyBtn.disabled = true;
+    const manifestEl = document.getElementById('manifest-detail');
+    if (manifestEl) {
+      manifestEl.className = 'empty';
+      manifestEl.innerHTML = 'Run a job to inspect its Ed25519 signed manifest and content-addressed frame CIDs.';
+    }
     document.getElementById('latest-job-meta').textContent = 'No render job executed yet.';
     document.getElementById('latest-job-frames').innerHTML = '<div class="empty">Run Step 1 to inspect the 5 distributed frames and quorum tournament scores.</div>';
     document.getElementById('quorum-detail').innerHTML = '<div class="empty">Run a job to inspect per-frame tournament consensus.</div>';
@@ -276,6 +292,50 @@ async function refreshAll() {
 function renderLatestJob(job, quorum) {
   document.getElementById('latest-job-meta').textContent =
     `${job.job_id} · creator=${job.creator_id} · workload=${job.workload} · avg quorum=${Number(quorum.avg_score).toFixed(2)} · clear=${quorum.all_clear_majority}`;
+
+  latestManifest = job.manifest || null;
+  const verifyBtn = document.getElementById('btn-verify-manifest');
+  const manifestEl = document.getElementById('manifest-detail');
+  if (verifyBtn) verifyBtn.disabled = !latestManifest;
+  if (manifestEl) {
+    if (!latestManifest) {
+      manifestEl.className = 'empty';
+      manifestEl.textContent = 'No signed manifest attached to this job.';
+    } else {
+      manifestEl.className = 'table-wrap';
+      const frames = latestManifest.frames || [];
+      manifestEl.innerHTML = `
+        <div class="kpi-sub" style="margin-bottom:10px;">
+          <span class="mono">${escapeHtml(latestManifest.manifest_id)}</span> ·
+          alg <span class="mono">${escapeHtml(latestManifest.alg)}</span> ·
+          sig <span class="mono">${escapeHtml((latestManifest.signature || '').slice(0, 24))}...</span> ·
+          expires <span class="mono">${new Date(latestManifest.expires_at).toLocaleTimeString()}</span>
+        </div>
+        <table>
+          <thead>
+            <tr>
+              <th>Frame</th>
+              <th>Content CID</th>
+              <th>SHA-256</th>
+              <th class="num">Bytes</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${frames
+              .map((f) => `
+                <tr>
+                  <td class="mono">${escapeHtml(f.name)}</td>
+                  <td class="mono">${escapeHtml(f.cid)}</td>
+                  <td class="mono">${escapeHtml((f.sha256 || '').slice(0, 20))}...</td>
+                  <td class="num mono">${f.size}</td>
+                </tr>
+              `)
+              .join('')}
+          </tbody>
+        </table>
+      `;
+    }
+  }
 
   const primaryTasks = Object.values(job.tasks || {}).filter((t) => !t.is_challenge);
   const colors = ['#d64840', '#34a853', '#3b82f6', '#eab308', '#a855f7'];
@@ -373,16 +433,157 @@ document.getElementById('btn-reset').addEventListener('click', async () => {
   await refreshAll();
 });
 
+async function extractFramesFromUpload(files, targetCount) {
+  const first = files[0];
+  if (first.type.startsWith('video/')) {
+    const url = URL.createObjectURL(first);
+    try {
+      const video = document.createElement('video');
+      video.src = url;
+      video.muted = true;
+      await new Promise((resolve, reject) => {
+        video.onloadedmetadata = resolve;
+        video.onerror = () => reject(new Error('Unable to decode video file'));
+      });
+      const duration = Math.max(0.5, video.duration || 1);
+      const count = Math.min(10, Math.max(1, targetCount));
+      const canvas = document.createElement('canvas');
+      canvas.width = 64;
+      canvas.height = 64;
+      const ctx = canvas.getContext('2d');
+      const frames = [];
+      for (let i = 0; i < count; i++) {
+        const t = Math.min(duration - 0.05, (duration * i) / count);
+        video.currentTime = t;
+        await new Promise((r) => {
+          video.onseeked = r;
+        });
+        ctx.drawImage(video, 0, 0, 64, 64);
+        const b64 = canvas.toDataURL('image/png').split(',')[1];
+        frames.push({ name: `video_f${String(i + 1).padStart(4, '0')}.png`, image_base64: b64 });
+      }
+      return { type: 'video', frames };
+    } finally {
+      URL.revokeObjectURL(url);
+    }
+  }
+
+  const frames = [];
+  for (let i = 0; i < Math.min(10, files.length); i++) {
+    const f = files[i];
+    const url = URL.createObjectURL(f);
+    try {
+      const img = new Image();
+      img.src = url;
+      await new Promise((resolve, reject) => {
+        img.onload = resolve;
+        img.onerror = () => reject(new Error(`Unable to decode image ${f.name}`));
+      });
+      const canvas = document.createElement('canvas');
+      canvas.width = 64;
+      canvas.height = 64;
+      const ctx = canvas.getContext('2d');
+      ctx.drawImage(img, 0, 0, 64, 64);
+      const b64 = canvas.toDataURL('image/png').split(',')[1];
+      frames.push({ name: f.name, image_base64: b64 });
+    } finally {
+      URL.revokeObjectURL(url);
+    }
+  }
+  return { type: 'image', frames };
+}
+
+window.inspectJobOutput = async function (jobId) {
+  clearBanner();
+  try {
+    const job = await api(`/jobs/${jobId}`);
+    const primary = Object.values(job.tasks || {}).filter((t) => !t.is_challenge);
+    const outputs = await Promise.all(primary.map((t) => api(`/tasks/${t.task_id}/output`)));
+    const card = document.getElementById('output-preview-card');
+    const meta = document.getElementById('output-preview-meta');
+    const grid = document.getElementById('output-preview-grid');
+    meta.textContent = `${job.job_id} · ${job.type} · ${job.workload} · ${outputs.length} primary output frame(s)`;
+    grid.innerHTML = outputs
+      .map((o) => {
+        const canImg = o.output_base64 && o.output_base64.startsWith('iVBOR');
+        const visual = canImg
+          ? `<img src="data:image/png;base64,${o.output_base64}" alt="${escapeHtml(o.frame_name)}" style="width:100%; height:56px; object-fit:cover; border-radius:4px; margin-bottom:8px;" />`
+          : `<div class="frame-swatch" style="background:#e2e8f0; display:flex; align-items:center; justify-content:center; font-size:11px; color:#475569;">RGB/BIN ${o.output_base64 ? Math.round((o.output_base64.length * 3) / 4) : 0}B</div>`;
+        const dl = o.output_base64
+          ? `<a class="frame-meta" href="data:application/octet-stream;base64,${o.output_base64}" download="out_${escapeHtml(o.frame_name)}" style="color:#0f172a; text-decoration:underline; display:block;">Download</a>`
+          : '';
+        return `
+          <div class="frame-item">
+            ${visual}
+            <div class="frame-meta mono">${escapeHtml(o.frame_name)}</div>
+            <div class="frame-meta mono">${escapeHtml(o.assigned_to || '-')}</div>
+            <div class="frame-meta mono">${escapeHtml((o.output_sha256 || '').slice(0, 12))}...</div>
+            ${dl}
+          </div>
+        `;
+      })
+      .join('');
+    card.style.display = 'block';
+  } catch (err) {
+    showBanner(err.message, 'error');
+  }
+};
+
+document.getElementById('btn-close-output').addEventListener('click', () => {
+  document.getElementById('output-preview-card').style.display = 'none';
+});
+
 document.getElementById('job-form').addEventListener('submit', async (e) => {
   e.preventDefault();
+  clearBanner();
+  const mediaInput = document.getElementById('f-media');
+  const files = mediaInput.files;
+  const creatorId = document.getElementById('f-creator').value;
+  const frameCount = Number(document.getElementById('f-frames').value);
+  const credits = Number(document.getElementById('f-credits').value);
+  const workload = document.getElementById('f-workload').value;
+  const pocMode = document.getElementById('f-poc').value;
+  const injectFault = document.getElementById('f-fault').value;
+
+  if (files && files.length > 0) {
+    try {
+      const extracted = await extractFramesFromUpload(files, frameCount);
+      const created = await api('/jobs', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          type: extracted.type,
+          frames: extracted.frames,
+          credits,
+          workload,
+          poc_mode: pocMode,
+          creator_id: creatorId,
+        }),
+      });
+      const processed = await api('/sim/process-job', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ job_id: created.job_id }),
+      });
+      lastJobId = created.job_id;
+      mediaInput.value = '';
+      showBanner(`Uploaded ${extracted.type} job ${created.job_id} (${extracted.frames.length} frames) completed · quorum ${Number(processed.quorum.avg_score).toFixed(2)}.`, 'success');
+      await refreshAll();
+      await window.inspectJobOutput(created.job_id);
+    } catch (err) {
+      showBanner(err.message, 'error');
+    }
+    return;
+  }
+
   await runSim(
     {
-      creator_id: document.getElementById('f-creator').value,
-      frame_count: Number(document.getElementById('f-frames').value),
-      credits: Number(document.getElementById('f-credits').value),
-      workload: document.getElementById('f-workload').value,
-      poc_mode: document.getElementById('f-poc').value,
-      inject_fault: document.getElementById('f-fault').value,
+      creator_id: creatorId,
+      frame_count: frameCount,
+      credits,
+      workload,
+      poc_mode: pocMode,
+      inject_fault: injectFault,
     },
     'Custom Render Job',
   );
@@ -434,6 +635,43 @@ document.getElementById('btn-android-handshake').addEventListener('click', async
     await refreshAll();
   } catch (err) {
     showBanner(err.message, 'error');
+  }
+});
+
+document.getElementById('btn-verify-manifest').addEventListener('click', async () => {
+  if (!latestManifest) return;
+  clearBanner();
+  try {
+    const res = await api('/manifests/verify', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(latestManifest),
+    });
+    showBanner(`Ed25519 manifest ${res.manifest_id} verified for ${res.job_id} (${res.frame_count} CID frame(s)).`, 'success');
+  } catch (err) {
+    showBanner(`Manifest verification failed: ${err.message}`, 'error');
+  }
+});
+
+document.getElementById('btn-test-stream').addEventListener('click', async () => {
+  clearBanner();
+  try {
+    const sample = btoa(`latent-bazaar-cid-probe-${Date.now()}`);
+    const probeCid = `bafy-probe-${Date.now().toString(16)}`;
+    const putRes = await api('/stream/put', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ cid: probeCid, data_base64: sample }),
+    });
+    const addrQuery = putRes.fetch_hint?.addr ? `&addr=${encodeURIComponent(putRes.fetch_hint.addr)}` : '';
+    const getRes = await api(`/stream/get?cid=${encodeURIComponent(probeCid)}${addrQuery}`);
+    const discRes = await api('/peers/discover');
+    showBanner(
+      `P2P CID stream verified (${getRes.cid} · ${getRes.size}B over ${putRes.fetch_hint?.addr || 'hub'} · ${discRes.count} discoverable peer(s)).`,
+      'success',
+    );
+  } catch (err) {
+    showBanner(`P2P CID stream check failed: ${err.message}`, 'error');
   }
 });
 

@@ -30,6 +30,26 @@ object TinyConvRunner {
         return md.digest().joinToString("") { "%02x".format(it) }
     }
 
+    fun runGrayscalePixel(image: ByteArray): ByteArray {
+        val out = ByteArray(image.size)
+        var i = 0
+        while (i + 2 < image.size) {
+            val r = image[i].toInt() and 0xFF
+            val g = image[i + 1].toInt() and 0xFF
+            val b = image[i + 2].toInt() and 0xFF
+            val lum = kotlin.math.round(0.299 * r + 0.587 * g + 0.114 * b).toInt().toByte()
+            out[i] = lum
+            out[i + 1] = lum
+            out[i + 2] = lum
+            i += 3
+        }
+        while (i < image.size) {
+            out[i] = image[i]
+            i++
+        }
+        return out
+    }
+
     fun runTinyConv(image: ByteArray): String {
         if (image.isEmpty()) {
             return sha256Hex("empty".toByteArray(Charsets.UTF_8))

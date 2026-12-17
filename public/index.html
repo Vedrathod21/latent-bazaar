@@ -481,6 +481,7 @@
                     <label for="f-workload">AI Workload</label>
                     <select id="f-workload">
                       <option value="tiny_conv">tiny_conv (8-channel CNN stem)</option>
+                      <option value="grayscale_pixel">grayscale_pixel (deterministic RGB→Luma)</option>
                       <option value="seeded_hash">seeded_hash (deterministic fingerprint)</option>
                     </select>
                   </div>
@@ -499,6 +500,10 @@
                       <option value="invalid_hash">Inject invalid PoC hash on phone-03</option>
                       <option value="node_offline">Drop phone-05 offline mid-lease</option>
                     </select>
+                  </div>
+                  <div style="grid-column: 1 / -1;">
+                    <label for="f-media">Optional Image(s) or Video (.mp4/.webm) Upload — frames extracted in-browser</label>
+                    <input id="f-media" type="file" accept="image/*,video/*" multiple />
                   </div>
                 </div>
                 <button class="btn btn-primary" type="submit">Dispatch Render Job</button>
@@ -523,25 +528,37 @@
             </div>
           </div>
 
-          <div class="card">
+          <div class="card" style="margin-bottom:20px;">
             <h2>Job Queue &amp; History</h2>
             <div class="table-wrap">
               <table>
                 <thead>
                   <tr>
                     <th>Job ID</th>
+                    <th>Type</th>
                     <th>Creator</th>
                     <th>Workload</th>
-                    <th>PoC Mode</th>
                     <th>Status</th>
                     <th class="num">Tasks</th>
                     <th class="num">Budget</th>
                     <th class="num">Awarded</th>
+                    <th>Output</th>
                   </tr>
                 </thead>
                 <tbody id="jobs-body"></tbody>
               </table>
             </div>
+          </div>
+
+          <div class="card" id="output-preview-card" style="display:none;">
+            <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px;">
+              <div>
+                <h2 style="margin:0;">Rendered Output Frames</h2>
+                <p class="muted" id="output-preview-meta" style="margin:2px 0 0;"></p>
+              </div>
+              <button class="btn btn-sm" id="btn-close-output">Close</button>
+            </div>
+            <div id="output-preview-grid" class="frames-strip"></div>
           </div>
         </section>
 
@@ -597,8 +614,13 @@
           </div>
 
           <div class="card">
-            <h2>Signed Peer Registry &amp; Compute Nodes</h2>
-            <p class="muted">Peers verified via Ed25519 signed peer records (<span class="mono">POST /peers/record</span>).</p>
+            <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:16px; margin-bottom:12px;">
+              <div>
+                <h2>Signed Peer Registry &amp; P2P Discovery</h2>
+                <p class="muted" id="p2p-stream-meta" style="margin-bottom:0;">Peers verified via Ed25519 signed peer records (<span class="mono">POST /peers/record</span>) and discovered via <span class="mono">GET /peers/discover</span>.</p>
+              </div>
+              <button class="btn btn-sm" id="btn-test-stream">Test P2P CID Stream</button>
+            </div>
             <div class="table-wrap">
               <table>
                 <thead>
@@ -617,6 +639,17 @@
         </section>
 
         <section id="tab-verification" class="section">
+          <div class="card" style="margin-bottom:20px;">
+            <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:16px; margin-bottom:12px;">
+              <div>
+                <h2>Signed Job Manifest (Ed25519 &amp; Frame CIDs)</h2>
+                <p class="muted" style="margin-bottom:0;">Content-addressed frame CIDs (<span class="mono">bafy-...</span>) signed by the coordinator key for worker verification.</p>
+              </div>
+              <button class="btn btn-sm" id="btn-verify-manifest" disabled>Verify Signature</button>
+            </div>
+            <div id="manifest-detail" class="empty">Run a job to inspect its Ed25519 signed manifest and content-addressed frame CIDs.</div>
+          </div>
+
           <div class="card" style="margin-bottom:20px;">
             <h2>Quorum Tournament Summary</h2>
             <p class="muted">Majority consensus across primary tasks, redundant replicas, and random spot-checks.</p>

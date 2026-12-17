@@ -23,6 +23,7 @@ import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONArray
 import org.json.JSONObject
+import org.latentbazaar.worker.networking.StreamTransferClient
 import org.latentbazaar.worker.onnx.OnnxMobileRunner
 import java.util.concurrent.TimeUnit
 
@@ -40,6 +41,7 @@ class ComputeForegroundService : Service() {
         .readTimeout(20, TimeUnit.SECONDS)
         .build()
     private val jsonMedia = "application/json; charset=utf-8".toMediaType()
+    private val streamClient = StreamTransferClient(client)
     private lateinit var onnxRunner: OnnxMobileRunner
 
     override fun onCreate() {
@@ -87,7 +89,7 @@ class ComputeForegroundService : Service() {
             put("battery_pct", readBatteryPct())
             put("thermal_state", readThermalState())
             put("peer_id", "peer-$nodeId")
-            put("capabilities", JSONArray(listOf("cpu", "tiny_conv", "seeded_hash", "onnx_mobile")))
+            put("capabilities", JSONArray(listOf("cpu", "tiny_conv", "seeded_hash", "grayscale_pixel", "onnx_mobile")))
         }
         postJson("$coordUrl/nodes/register", body)
         emitStatus("Registered $nodeId at $coordUrl")
@@ -111,26 +113,43 @@ class ComputeForegroundService : Service() {
         thermal: String
     ) {
         val taskId = task.getString("task_id")
-        val imgBytes = Base64.decode(task.optString("image_base64", ""), Base64.DEFAULT)
-        val outBytes = imgBytes.copyOf()
-        if (outBytes.size > 20) {
-            outBytes[10] = ((outBytes[10].toInt() + 1) and 0xFF).toByte()
-            outBytes[15] = ((outBytes[15].toInt() + 2) and 0xFF).toByte()
+        val imgB64 = task.optString("image_base64", "")
+        val inputCid = task.optString("input_cid", "")
+        val imgBytes = when {
+            imgB64.isNotEmpty() -> Base64.decode(imgB64, Base64.DEFAULT)
+            inputCid.isNotEmpty() -> streamClient.fetchHttpBlob(coordUrl, inputCid) ?: ByteArray(0)
+            else -> ByteArray(0)
         }
+        val workload = task.optString("workload", "tiny_conv")
+        val outBytes = if (workload == "grayscale_pixel") {
+            TinyConvRunner.runGrayscalePixel(imgBytes)
+        } else {
+            val copy = imgBytes.copyOf()
+            if (copy.size > 20) {
+                copy[10] = ((copy[10].toInt() + 1) and 0xFF).toByte()
+                copy[15] = ((copy[15].toInt() + 2) and 0xFF).toByte()
+            }
+            copy
+        }
+        val outCid = streamClient.putBlob(coordUrl, outBytes)
         val outB64 = Base64.encodeToString(outBytes, Base64.NO_WRAP)
         val outSha = TinyConvRunner.sha256Hex(outBytes)
         val seed = task.optString("seed", "")
-        val workload = task.optString("workload", "tiny_conv")
 
         val resultHash = when (workload) {
             "seeded_hash" -> TinyConvRunner.runSeededHash(imgBytes, seed)
+            "grayscale_pixel" -> TinyConvRunner.runSeededHash(outBytes, seed)
             "onnx_mobile" -> onnxRunner.runInferenceHash(imgBytes) ?: TinyConvRunner.combineSeededTiny(imgBytes, seed)
             else -> TinyConvRunner.combineSeededTiny(imgBytes, seed)
         }
 
         val completeBody = JSONObject().apply {
             put("node_id", nodeId)
-            put("output_base64", outB64)
+            if (outCid != null) {
+                put("output_cid", outCid)
+            } else {
+                put("output_base64", outB64)
+            }
             put("output_sha256", outSha)
             put("result_hash", resultHash)
             put("battery_pct", battery)

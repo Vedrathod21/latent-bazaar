@@ -3,6 +3,13 @@ import path from 'node:path';
 import express, { Request, Response } from 'express';
 import { ChallengeType, generateSeed, shouldSpotCheck } from './challenge.js';
 import { createSignedRecord, PeerRecord, verifyRecord } from './identity.js';
+import {
+  computeCid,
+  createJobManifest,
+  JobManifest,
+  ManifestFrameEntry,
+  verifyJobManifest,
+} from './manifest.js';
 import { defaultQuorumConfig, QuorumResult, runTournament } from './quorum.js';
 import {
   DEFAULT_REDUNDANCY,
@@ -24,6 +31,7 @@ import {
 import {
   AIWorkloadType,
   combineSeededTiny,
+  runGrayscalePixel,
   runSeededHash,
 } from './workload.js';
 
@@ -52,6 +60,16 @@ const leaseTimer = setInterval(() => {
 leaseTimer.unref();
 
 void streamHub.listen('127.0.0.1', 0);
+
+// Hydrate streamHub with any persisted task blobs on startup
+for (const t of store.tasks.values()) {
+  if (t.input_cid && t.image_base64) {
+    streamHub.put(t.input_cid, Buffer.from(t.image_base64, 'base64'));
+  }
+  if (t.output_cid && t.output_base64) {
+    streamHub.put(t.output_cid, Buffer.from(t.output_base64, 'base64'));
+  }
+}
 
 const app = express();
 app.use(express.json({ limit: '16mb' }));
@@ -88,6 +106,8 @@ app.get('/health', (_req: Request, res: Response) => {
       'tiny_conv_workload',
       'ai_workloads',
       'signed_peer_records',
+      'signed_job_manifests',
+      'peer_discovery',
       'stream_transfer',
       'majority_quorum',
       'challenge_tournaments',
@@ -95,7 +115,7 @@ app.get('/health', (_req: Request, res: Response) => {
     ],
     lease_seconds: store.leaseSeconds,
     poc_modes: ['seeded', 'redundant', 'hybrid'],
-    workloads: ['seeded_hash', 'tiny_conv', 'onnx_mobile'],
+    workloads: ['seeded_hash', 'tiny_conv', 'grayscale_pixel', 'onnx_mobile'],
     persistence: {
       mode: 'atomic_json_file',
       saved_at: store.lastSavedAt,
@@ -273,8 +293,19 @@ app.post('/jobs', (req: Request, res: Response) => {
     poc_mode: pocMode,
   };
   const creditsPer = credits / frames.length;
+  const manifestFrames: ManifestFrameEntry[] = [];
 
   frames.forEach((frame, idx) => {
+    const rawFrame = Buffer.from(frame.image_base64 || '', 'base64');
+    const inputCid = computeCid(rawFrame);
+    streamHub.put(inputCid, rawFrame);
+    manifestFrames.push({
+      name: frame.name,
+      cid: inputCid,
+      sha256: sha256Hex(rawFrame),
+      size: rawFrame.length,
+    });
+
     const taskId = `${jobId}-task-${String(idx + 1).padStart(4, '0')}`;
     const seed = generateSeed();
     const task: TaskRecord = {
@@ -282,6 +313,7 @@ app.post('/jobs', (req: Request, res: Response) => {
       job_id: jobId,
       frame_name: frame.name,
       image_base64: frame.image_base64,
+      input_cid: inputCid,
       status: 'pending',
       credits: creditsPer,
       is_challenge: false,
@@ -302,6 +334,7 @@ app.post('/jobs', (req: Request, res: Response) => {
           job_id: jobId,
           frame_name: `${frame.name} [R${r}]`,
           image_base64: frame.image_base64,
+          input_cid: inputCid,
           status: 'pending',
           credits: 0,
           is_challenge: true,
@@ -322,6 +355,7 @@ app.post('/jobs', (req: Request, res: Response) => {
         job_id: jobId,
         frame_name: `${frame.name} [spot]`,
         image_base64: frame.image_base64,
+        input_cid: inputCid,
         status: 'pending',
         credits: 0,
         is_challenge: true,
@@ -335,6 +369,16 @@ app.post('/jobs', (req: Request, res: Response) => {
     }
   });
 
+  job.manifest = createJobManifest({
+    job_id: jobId,
+    creator_id: creatorId,
+    type,
+    workload,
+    poc_mode: pocMode,
+    total_credits: credits,
+    frames: manifestFrames,
+  });
+
   store.jobs.set(jobId, job);
   store.persist();
   res.status(201).json({
@@ -346,6 +390,8 @@ app.post('/jobs', (req: Request, res: Response) => {
     credits,
     workload,
     poc_mode: pocMode,
+    manifest_id: job.manifest.manifest_id,
+    manifest: job.manifest,
   });
 });
 
@@ -377,6 +423,8 @@ app.get('/jobs/:jobId', (req: Request, res: Response) => {
     safeTasks[id] = {
       task_id: t.task_id,
       frame_name: t.frame_name,
+      input_cid: t.input_cid,
+      output_cid: t.output_cid,
       status: t.status,
       assigned_to: t.assigned_to,
       output_sha256: t.output_sha256,
@@ -403,8 +451,41 @@ app.get('/jobs/:jobId', (req: Request, res: Response) => {
     total_credits: job.total_credits,
     awarded_credits: job.awarded_credits,
     task_count: job.tasks.size,
+    manifest: job.manifest ?? null,
     tasks: safeTasks,
   });
+});
+
+app.get('/jobs/:jobId/manifest', (req: Request, res: Response) => {
+  const job = store.jobs.get(paramStr(req.params.jobId));
+  if (!job) {
+    res.status(404).json({ error: 'job not found' });
+    return;
+  }
+  if (!job.manifest) {
+    res.status(404).json({ error: 'manifest not available for job' });
+    return;
+  }
+  res.json(job.manifest);
+});
+
+app.post('/manifests/verify', (req: Request, res: Response) => {
+  const manifest = req.body as JobManifest;
+  try {
+    verifyJobManifest(manifest);
+    res.json({
+      valid: true,
+      manifest_id: manifest.manifest_id,
+      job_id: manifest.job_id,
+      creator_id: manifest.creator_id,
+      frame_count: manifest.frames?.length ?? 0,
+    });
+  } catch (err) {
+    res.status(400).json({
+      valid: false,
+      error: err instanceof Error ? err.message : 'manifest verification failed',
+    });
+  }
 });
 
 function handleQuorum(req: Request, res: Response): void {
@@ -517,8 +598,25 @@ app.post('/tasks/claim', (req: Request, res: Response) => {
     return;
   }
 
+  const parentJob = store.jobs.get(claimed.job_id);
+  const peerCandidates = store.peers
+    .discover({ capability: claimed.workload, excludeNodeId: nodeId })
+    .map((p) => ({ peer_id: p.peer_id, addrs: p.addrs, stream_addr: p.stream_addr }));
+
   store.persist();
-  res.json({ message: 'task claimed', task: claimed });
+  res.json({
+    message: 'task claimed',
+    task: claimed,
+    manifest_id: parentJob?.manifest?.manifest_id ?? null,
+    transfer_hint: {
+      mode: peerCandidates.some((p) => p.stream_addr) ? 'p2p_stream' : 'stream',
+      cid: claimed.input_cid ?? null,
+      addr: streamHub.addr(),
+      protocol: PROTOCOL_TRANSFER,
+      http_fallback: claimed.input_cid ? `/stream/get?cid=${encodeURIComponent(claimed.input_cid)}` : null,
+      peers: peerCandidates,
+    },
+  });
 });
 
 app.post('/tasks/reclaim', (req: Request, res: Response) => {
@@ -544,12 +642,13 @@ app.post('/tasks/:taskId/complete', (req: Request, res: Response) => {
   const taskId = paramStr(req.params.taskId);
   const body = req.body ?? {};
   const nodeId: string = body.node_id ?? '';
-  const outputBase64: string = body.output_base64 ?? '';
+  let outputBase64: string = body.output_base64 ?? '';
+  let outputCid: string = body.output_cid ?? '';
   const outputSha256: string = body.output_sha256 ?? '';
   const resultHash: string = body.result_hash ?? '';
 
-  if (!nodeId || !outputBase64 || !outputSha256) {
-    res.status(400).json({ error: 'node_id, output_base64, output_sha256 required' });
+  if (!nodeId || !outputSha256 || (!outputBase64 && !outputCid)) {
+    res.status(400).json({ error: 'node_id, output_sha256, and output_base64 or output_cid required' });
     return;
   }
 
@@ -571,7 +670,22 @@ app.post('/tasks/:taskId/complete', (req: Request, res: Response) => {
     return;
   }
 
-  const outBytes = Buffer.from(outputBase64, 'base64');
+  let outBytes: Buffer;
+  if (!outputBase64 && outputCid) {
+    const streamed = streamHub.get(outputCid);
+    if (!streamed) {
+      res.status(404).json({ error: `output_cid ${outputCid} not found in stream hub` });
+      return;
+    }
+    outBytes = streamed;
+    outputBase64 = streamed.toString('base64');
+  } else {
+    outBytes = Buffer.from(outputBase64, 'base64');
+    if (!outputCid) {
+      outputCid = computeCid(outBytes);
+    }
+    streamHub.put(outputCid, outBytes);
+  }
   if (sha256Hex(outBytes) !== outputSha256) {
     res.status(400).json({ error: 'output hash mismatch' });
     return;
@@ -583,10 +697,14 @@ app.post('/tasks/:taskId/complete', (req: Request, res: Response) => {
   if (task.seed && resultHash && task.image_base64) {
     const imgBytes = Buffer.from(task.image_base64, 'base64');
     const seedBytes = Buffer.from(task.seed, 'hex');
-    const expected =
-      task.workload === AIWorkloadType.SeededHash
-        ? runSeededHash(imgBytes, seedBytes)
-        : combineSeededTiny(imgBytes, seedBytes);
+    let expected: string;
+    if (task.workload === AIWorkloadType.SeededHash) {
+      expected = runSeededHash(imgBytes, seedBytes);
+    } else if (task.workload === AIWorkloadType.GrayscalePixel) {
+      expected = runSeededHash(runGrayscalePixel(imgBytes), seedBytes);
+    } else {
+      expected = combineSeededTiny(imgBytes, seedBytes);
+    }
     if (expected !== resultHash) {
       pocOK = false;
       node.reputation = Math.max(0, Number((node.reputation - 0.2).toFixed(2)));
@@ -616,6 +734,7 @@ app.post('/tasks/:taskId/complete', (req: Request, res: Response) => {
 
   task.status = 'completed';
   task.output_base64 = outputBase64;
+  task.output_cid = outputCid;
   task.output_sha256 = outputSha256;
   task.result_hash = resultHash;
   task.completed_at = nowIso;
@@ -706,12 +825,34 @@ app.post('/tasks/:taskId/complete', (req: Request, res: Response) => {
   res.json({
     message: 'task completed',
     task_id: taskId,
+    output_cid: task.output_cid ?? null,
     credits_earned: earned,
     node_balance: store.getBalance(nodeId),
     job_status: job.status,
     poc_verified: pocOK,
     is_challenge: task.is_challenge,
     reputation: node.reputation,
+  });
+});
+
+app.get('/tasks/:taskId/output', (req: Request, res: Response) => {
+  const task = store.tasks.get(paramStr(req.params.taskId));
+  if (!task) {
+    res.status(404).json({ error: 'task not found' });
+    return;
+  }
+  res.json({
+    task_id: task.task_id,
+    job_id: task.job_id,
+    frame_name: task.frame_name,
+    status: task.status,
+    assigned_to: task.assigned_to,
+    workload: task.workload,
+    output_cid: task.output_cid ?? null,
+    output_base64: task.output_base64 ?? null,
+    output_sha256: task.output_sha256 ?? null,
+    result_hash: task.result_hash ?? null,
+    poc_verified: task.poc_verified ?? null,
   });
 });
 
@@ -758,7 +899,7 @@ app.get('/worker/config', (req: Request, res: Response) => {
       min_battery_pct: 15,
       blocked_thermal_states: ['serious', 'critical'],
     },
-    supported_workloads: ['tiny_conv', 'seeded_hash', 'onnx_mobile'],
+    supported_workloads: ['tiny_conv', 'seeded_hash', 'grayscale_pixel', 'onnx_mobile'],
     android_project_dir: 'android-worker/',
     endpoints: {
       register: '/nodes/register',
@@ -792,7 +933,21 @@ app.get('/peers', (_req: Request, res: Response) => {
   res.json({
     peers,
     count: peers.length,
-    note: 'v0.4 in-process registry; production path replaces with libp2p peerstore + DHT',
+    stream_hub_addr: streamHub.addr(),
+    note: 'v0.4 registry + capability-filtered discovery; production WAN path adds libp2p Kademlia DHT',
+  });
+});
+
+app.get('/peers/discover', (req: Request, res: Response) => {
+  const capability = typeof req.query.capability === 'string' ? req.query.capability : undefined;
+  const protocol = typeof req.query.protocol === 'string' ? req.query.protocol : undefined;
+  const excludeNodeId = typeof req.query.exclude_node === 'string' ? req.query.exclude_node : undefined;
+  const matches = store.peers.discover({ capability, protocol, excludeNodeId });
+  res.json({
+    count: matches.length,
+    peers: matches,
+    stream_hub_addr: streamHub.addr(),
+    protocols: [PROTOCOL_TRANSFER, PROTOCOL_COMPUTE],
   });
 });
 
@@ -907,7 +1062,9 @@ app.post('/sim/run', async (req: Request, res: Response) => {
   const creatorId: string = body.creator_id || 'creator-01';
   const frameCount: number = Math.min(10, Math.max(1, Number(body.frame_count) || 5));
   const credits: number = Number(body.credits) > 0 ? Number(body.credits) : frameCount * 2.0;
-  const workload: string = body.workload === 'seeded_hash' ? 'seeded_hash' : 'tiny_conv';
+  const workload: string = ['seeded_hash', 'grayscale_pixel', 'onnx_mobile'].includes(body.workload)
+    ? body.workload
+    : 'tiny_conv';
   const pocMode: string = ['seeded', 'redundant', 'hybrid'].includes(body.poc_mode)
     ? body.poc_mode
     : 'hybrid';
@@ -1018,16 +1175,26 @@ app.post('/sim/run', async (req: Request, res: Response) => {
         }
 
         const raw = Buffer.from(t.image_base64 ?? '', 'base64');
-        const out = Buffer.from(raw);
-        if (out.length > 20) {
-          out[10] = (out[10] + 1) % 256;
-          out[15] = (out[15] + 2) % 256;
+        let out: Buffer;
+        if (t.workload === 'grayscale_pixel') {
+          out = runGrayscalePixel(raw);
+        } else {
+          out = Buffer.from(raw);
+          if (out.length > 20) {
+            out[10] = (out[10] + 1) % 256;
+            out[15] = (out[15] + 2) % 256;
+          }
         }
         const outSha = sha256Hex(out);
-        let resultHash =
-          t.workload === 'seeded_hash'
-            ? runSeededHash(raw, Buffer.from(t.seed ?? '', 'hex'))
-            : combineSeededTiny(raw, Buffer.from(t.seed ?? '', 'hex'));
+        const seedBuf = Buffer.from(t.seed ?? '', 'hex');
+        let resultHash: string;
+        if (t.workload === 'seeded_hash') {
+          resultHash = runSeededHash(raw, seedBuf);
+        } else if (t.workload === 'grayscale_pixel') {
+          resultHash = runSeededHash(out, seedBuf);
+        } else {
+          resultHash = combineSeededTiny(raw, seedBuf);
+        }
 
         if (injectedInvalidOnce && nodeId === 'phone-03' && !t.is_challenge) {
           injectedInvalidOnce = false;
@@ -1060,6 +1227,87 @@ app.post('/sim/run', async (req: Request, res: Response) => {
     completed_events: workerLogs.length,
     worker_logs: workerLogs,
   });
+});
+
+app.post('/sim/process-job', async (req: Request, res: Response) => {
+  const baseUrl = `http://127.0.0.1:${PORT}`;
+  const jobId: string = req.body?.job_id ?? '';
+  if (!jobId || !store.jobs.has(jobId)) {
+    res.status(404).json({ error: 'job not found' });
+    return;
+  }
+
+  const nodes = ['phone-01', 'phone-02', 'phone-03', 'phone-04', 'phone-05'];
+  for (let i = 0; i < nodes.length; i++) {
+    const nodeId = nodes[i];
+    if (!store.nodes.has(nodeId)) {
+      await fetch(`${baseUrl}/nodes/register`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          node_id: nodeId,
+          device: `Android-Phone-0${i + 1}`,
+          battery_pct: 92 - i * 4,
+          thermal_state: 'nominal',
+          peer_id: `peer-${nodeId}`,
+          capabilities: ['cpu', 'tiny_conv', 'seeded_hash', 'grayscale_pixel'],
+          addrs: [`/ip4/10.0.0.${i + 1}/tcp/4001`],
+        }),
+      });
+    }
+  }
+
+  const workerLogs: unknown[] = [];
+  await Promise.all(
+    nodes.map(async (nodeId) => {
+      let idle = 0;
+      while (idle < 5) {
+        const claim = await fetch(`${baseUrl}/tasks/claim`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ node_id: nodeId, battery_pct: 85, thermal_state: 'nominal' }),
+        }).then((r) => r.json() as Promise<{ task: TaskRecord | null }>);
+        if (!claim.task) {
+          idle++;
+          continue;
+        }
+        idle = 0;
+        const t = claim.task;
+        const raw = Buffer.from(t.image_base64 ?? '', 'base64');
+        const out = t.workload === 'grayscale_pixel' ? runGrayscalePixel(raw) : Buffer.from(raw);
+        if (t.workload !== 'grayscale_pixel' && out.length > 20) {
+          out[10] = (out[10] + 1) % 256;
+          out[15] = (out[15] + 2) % 256;
+        }
+        const outSha = sha256Hex(out);
+        const seedBuf = Buffer.from(t.seed ?? '', 'hex');
+        const resultHash =
+          t.workload === 'seeded_hash'
+            ? runSeededHash(raw, seedBuf)
+            : t.workload === 'grayscale_pixel'
+              ? runSeededHash(out, seedBuf)
+              : combineSeededTiny(raw, seedBuf);
+
+        const done = await fetch(`${baseUrl}/tasks/${t.task_id}/complete`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            node_id: nodeId,
+            output_base64: out.toString('base64'),
+            output_sha256: outSha,
+            result_hash: resultHash,
+            battery_pct: 85,
+            thermal_state: 'nominal',
+          }),
+        }).then((r) => r.json());
+        workerLogs.push({ node_id: nodeId, task_id: t.task_id, result: done });
+      }
+    }),
+  );
+
+  const quorum = await fetch(`${baseUrl}/quorum/${jobId}`).then((r) => r.json());
+  const jobDetail = await fetch(`${baseUrl}/jobs/${jobId}`).then((r) => r.json());
+  res.json({ job: jobDetail, quorum, completed_events: workerLogs.length });
 });
 
 app.post('/sim/smoke', async (req: Request, res: Response) => {

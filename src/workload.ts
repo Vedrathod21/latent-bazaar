@@ -3,6 +3,7 @@ import crypto from 'node:crypto';
 export enum AIWorkloadType {
   SeededHash = 'seeded_hash',
   TinyConv = 'tiny_conv',
+  GrayscalePixel = 'grayscale_pixel',
   ONNXPlaceholder = 'onnx_mobile',
 }
 
@@ -15,6 +16,21 @@ export interface TinyConvResult {
 
 export function runSeededHash(image: Buffer, seed: Buffer): string {
   return crypto.createHash('sha256').update(image).update(seed).digest('hex');
+}
+
+export function runGrayscalePixel(image: Buffer): Buffer {
+  const out = Buffer.alloc(image.length);
+  for (let i = 0; i + 2 < image.length; i += 3) {
+    const lum = Math.round(0.299 * image[i] + 0.587 * image[i + 1] + 0.114 * image[i + 2]);
+    out[i] = lum;
+    out[i + 1] = lum;
+    out[i + 2] = lum;
+  }
+  const rem = image.length % 3;
+  for (let i = image.length - rem; i < image.length; i++) {
+    out[i] = image[i];
+  }
+  return out;
 }
 
 export function runTinyConv(image: Buffer): TinyConvResult {

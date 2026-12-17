@@ -1,5 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import { JobManifest } from './manifest.js';
 import { Peer } from './p2p.js';
 import {
   CreditTransaction,
@@ -20,6 +21,7 @@ export interface SerializedJob {
   total_credits: number;
   awarded_credits: number;
   poc_mode: string;
+  manifest?: JobManifest;
 }
 
 export interface PersistedState {

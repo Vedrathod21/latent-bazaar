@@ -1,3 +1,4 @@
+import { JobManifest } from './manifest.js';
 import { PeerRegistry } from './p2p.js';
 import { PersistedState, StatePersistence } from './persistence.js';
 
@@ -32,9 +33,11 @@ export interface TaskRecord {
   job_id: string;
   frame_name: string;
   image_base64?: string;
+  input_cid?: string;
   status: string;
   assigned_to?: string;
   output_base64?: string;
+  output_cid?: string;
   output_sha256?: string;
   result_hash?: string;
   claimed_at?: string;
@@ -61,6 +64,7 @@ export interface JobRecord {
   total_credits: number;
   awarded_credits: number;
   poc_mode: string;
+  manifest?: JobManifest;
 }
 
 export interface CreditTransaction {
@@ -122,6 +126,7 @@ export class Store {
       total_credits: j.total_credits,
       awarded_credits: j.awarded_credits,
       poc_mode: j.poc_mode,
+      manifest: j.manifest,
     }));
     return {
       version: '0.4.0',
@@ -172,6 +177,7 @@ export class Store {
         total_credits: j.total_credits,
         awarded_credits: j.awarded_credits,
         poc_mode: j.poc_mode,
+        manifest: j.manifest,
       });
     }
     for (const tx of snap.transactions ?? []) {
