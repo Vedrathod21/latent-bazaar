@@ -1,0 +1,5 @@
+{
+  "name": "Latent Bazaar",
+  "description": "Latent Bazaar Coordinator v0.4.0 (Cloud Dynasty) — Decentralized compute coordinator with signed peer records, stream transfer, majority quorum tournaments, and proof-of-compute workloads.",
+  "requestFramePermissions": []
+}
