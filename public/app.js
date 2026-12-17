@@ -37,6 +37,26 @@ document.querySelectorAll('.nav button').forEach((btn) => {
   btn.addEventListener('click', () => setTab(btn.dataset.tab));
 });
 
+const openStudioBtn = document.getElementById('btn-open-studio');
+if (openStudioBtn) {
+  openStudioBtn.addEventListener('click', () => {
+    setTab('creator');
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  });
+}
+
+window.addEventListener(
+  'scroll',
+  () => {
+    const bar = document.getElementById('scroll-bar');
+    if (!bar) return;
+    const max = document.documentElement.scrollHeight - window.innerHeight;
+    const pct = max > 0 ? Math.min(100, Math.max(0, (window.scrollY / max) * 100)) : 0;
+    bar.style.width = `${pct.toFixed(1)}%`;
+  },
+  { passive: true },
+);
+
 async function api(path, options) {
   const res = await fetch(path, options);
   const data = await res.json();
@@ -512,10 +532,10 @@ window.inspectJobOutput = async function (jobId) {
       .map((o) => {
         const canImg = o.output_base64 && o.output_base64.startsWith('iVBOR');
         const visual = canImg
-          ? `<img src="data:image/png;base64,${o.output_base64}" alt="${escapeHtml(o.frame_name)}" style="width:100%; height:56px; object-fit:cover; border-radius:4px; margin-bottom:8px;" />`
-          : `<div class="frame-swatch" style="background:#e2e8f0; display:flex; align-items:center; justify-content:center; font-size:11px; color:#475569;">RGB/BIN ${o.output_base64 ? Math.round((o.output_base64.length * 3) / 4) : 0}B</div>`;
+          ? `<img src="data:image/png;base64,${o.output_base64}" alt="${escapeHtml(o.frame_name)}" style="width:100%; height:56px; object-fit:cover; border-radius:6px; margin-bottom:8px;" />`
+          : `<div class="frame-swatch" style="background:#101827; display:flex; align-items:center; justify-content:center; font-size:11px; color:#AAB7C8;">RGB/BIN ${o.output_base64 ? Math.round((o.output_base64.length * 3) / 4) : 0}B</div>`;
         const dl = o.output_base64
-          ? `<a class="frame-meta" href="data:application/octet-stream;base64,${o.output_base64}" download="out_${escapeHtml(o.frame_name)}" style="color:#0f172a; text-decoration:underline; display:block;">Download</a>`
+          ? `<a class="frame-meta" href="data:application/octet-stream;base64,${o.output_base64}" download="out_${escapeHtml(o.frame_name)}" style="color:#C8A96B; text-decoration:underline; display:block;">Download</a>`
           : '';
         return `
           <div class="frame-item">
