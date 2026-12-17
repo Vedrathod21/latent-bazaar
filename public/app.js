@@ -502,6 +502,11 @@ window.inspectJobOutput = async function (jobId) {
     const card = document.getElementById('output-preview-card');
     const meta = document.getElementById('output-preview-meta');
     const grid = document.getElementById('output-preview-grid');
+    const videoLink = document.getElementById('btn-download-video');
+    if (videoLink) {
+      videoLink.href = `/jobs/${encodeURIComponent(job.job_id)}/video`;
+      videoLink.setAttribute('download', `${job.job_id}.mp4`);
+    }
     meta.textContent = `${job.job_id} · ${job.type} · ${job.workload} · ${outputs.length} primary output frame(s)`;
     grid.innerHTML = outputs
       .map((o) => {

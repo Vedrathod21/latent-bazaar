@@ -1,6 +1,12 @@
+import { execFile } from 'node:child_process';
 import crypto from 'node:crypto';
+import fs from 'node:fs/promises';
+import os from 'node:os';
 import path from 'node:path';
+import { promisify } from 'node:util';
 import express, { Request, Response } from 'express';
+
+const execFileAsync = promisify(execFile);
 import { ChallengeType, generateSeed, shouldSpotCheck } from './challenge.js';
 import { createSignedRecord, PeerRecord, verifyRecord } from './identity.js';
 import {
@@ -467,6 +473,103 @@ app.get('/jobs/:jobId/manifest', (req: Request, res: Response) => {
     return;
   }
   res.json(job.manifest);
+});
+
+app.get('/jobs/:jobId/video', async (req: Request, res: Response) => {
+  const job = store.jobs.get(paramStr(req.params.jobId));
+  if (!job) {
+    res.status(404).json({ error: 'job not found' });
+    return;
+  }
+  const primary = Array.from(job.tasks.values())
+    .filter((t) => !t.is_challenge)
+    .sort((a, b) => a.task_id.localeCompare(b.task_id));
+
+  const buffers: Buffer[] = [];
+  for (const t of primary) {
+    if (t.output_base64) {
+      buffers.push(Buffer.from(t.output_base64, 'base64'));
+    } else if (t.output_cid) {
+      const blob = streamHub.get(t.output_cid);
+      if (blob) buffers.push(blob);
+    }
+  }
+  if (buffers.length === 0) {
+    res.status(409).json({ error: 'no completed frame outputs available for video assembly' });
+    return;
+  }
+
+  const fps = Math.min(30, Math.max(1, Number(req.query.fps) || 2));
+  const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), 'lb-video-'));
+  try {
+    const outPath = path.join(tmpDir, 'output.mp4');
+    const isPng = buffers[0].length >= 4 && buffers[0][0] === 0x89 && buffers[0][1] === 0x50 && buffers[0][2] === 0x4e && buffers[0][3] === 0x47;
+    const isJpg = buffers[0].length >= 2 && buffers[0][0] === 0xff && buffers[0][1] === 0xd8;
+
+    if (isPng || isJpg) {
+      const ext = isPng ? 'png' : 'jpg';
+      for (let i = 0; i < buffers.length; i++) {
+        await fs.writeFile(path.join(tmpDir, `frame-${String(i + 1).padStart(4, '0')}.${ext}`), buffers[i]);
+      }
+      await execFileAsync('ffmpeg', [
+        '-y',
+        '-framerate',
+        String(fps),
+        '-i',
+        path.join(tmpDir, `frame-%04d.${ext}`),
+        '-vf',
+        'scale=max(128\\,trunc(iw/2)*2):max(128\\,trunc(ih/2)*2):flags=neighbor',
+        '-c:v',
+        'libx264',
+        '-pix_fmt',
+        'yuv420p',
+        '-movflags',
+        '+faststart',
+        outPath,
+      ]);
+    } else {
+      const side = Math.max(2, Math.floor(Math.sqrt(buffers[0].length / 3)));
+      const frameBytes = side * side * 3;
+      const rawPath = path.join(tmpDir, 'frames.rgb');
+      const normalized = buffers.map((b) => {
+        const out = Buffer.alloc(frameBytes);
+        b.copy(out, 0, 0, Math.min(b.length, frameBytes));
+        return out;
+      });
+      await fs.writeFile(rawPath, Buffer.concat(normalized));
+      await execFileAsync('ffmpeg', [
+        '-y',
+        '-f',
+        'rawvideo',
+        '-pix_fmt',
+        'rgb24',
+        '-s',
+        `${side}x${side}`,
+        '-framerate',
+        String(fps),
+        '-i',
+        rawPath,
+        '-vf',
+        'scale=128:128:flags=neighbor',
+        '-c:v',
+        'libx264',
+        '-pix_fmt',
+        'yuv420p',
+        '-movflags',
+        '+faststart',
+        outPath,
+      ]);
+    }
+
+    const mp4 = await fs.readFile(outPath);
+    res.setHeader('Content-Type', 'video/mp4');
+    res.setHeader('Content-Disposition', `attachment; filename="${job.job_id}.mp4"`);
+    res.send(mp4);
+  } catch (err) {
+    res.status(500).json({ error: err instanceof Error ? err.message : 'ffmpeg assembly failed' });
+  } finally {
+    await fs.rm(tmpDir, { recursive: true, force: true }).catch(() => {});
+  }
 });
 
 app.post('/manifests/verify', (req: Request, res: Response) => {

@@ -551,12 +551,15 @@
           </div>
 
           <div class="card" id="output-preview-card" style="display:none;">
-            <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px;">
+            <div style="display:flex; justify-content:space-between; align-items:center; gap:12px; margin-bottom:12px;">
               <div>
                 <h2 style="margin:0;">Rendered Output Frames</h2>
                 <p class="muted" id="output-preview-meta" style="margin:2px 0 0;"></p>
               </div>
-              <button class="btn btn-sm" id="btn-close-output">Close</button>
+              <div style="display:flex; gap:8px; flex-shrink:0;">
+                <a class="btn btn-sm" id="btn-download-video" href="#" style="text-decoration:none;">Export MP4 (FFmpeg)</a>
+                <button class="btn btn-sm" id="btn-close-output">Close</button>
+              </div>
             </div>
             <div id="output-preview-grid" class="frames-strip"></div>
           </div>

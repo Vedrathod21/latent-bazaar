@@ -222,8 +222,16 @@ async function main() {
   assert.equal(cidComplete.status, 200);
   assert.equal(cidComplete.data.output_cid, outCid);
 
-  console.log('[PASS] 5,9,11,12,13,14. Video frames, fault recovery, credit re-spend, signed manifests, P2P discovery & CID stream transfer verified');
-  console.log('All 14 MVP acceptance checks PASSED.');
+  // 15. FFmpeg video reassembly from distributed completed frames
+  const vidExportRes = await fetch(`${BASE}/jobs/${vidJob.data.job_id}/video?fps=2`);
+  assert.equal(vidExportRes.status, 200);
+  assert.ok((vidExportRes.headers.get('content-type') || '').includes('video/mp4'));
+  const mp4Bytes = Buffer.from(await vidExportRes.arrayBuffer());
+  assert.ok(mp4Bytes.length > 256);
+  assert.ok(mp4Bytes.subarray(0, 32).includes(Buffer.from('ftyp')));
+
+  console.log('[PASS] 5,9,11,12,13,14,15. Video frames, fault recovery, credit re-spend, signed manifests, P2P discovery, CID stream & MP4 reassembly verified');
+  console.log('All 15 MVP acceptance checks PASSED.');
 
   await req('POST', '/sim/reset', {});
 }
